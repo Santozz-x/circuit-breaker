@@ -1,0 +1,9 @@
+# Cadastro de agentes. Guarda SO o hash do token (SHA-256), nunca o token.
+# Gere um par com: go run ./cmd/cbctl token new
+# O token vai para o agente (variavel de ambiente dele); o hash vem para ca.
+# Remover o agente daqui revoga o acesso na proxima subida.
+schema_version: 1
+agents:
+  - id: agente-exemplo
+    # hash de um token descartavel; nao corresponde a nenhum token em uso
+    token_sha256: "0000000000000000000000000000000000000000000000000000000000000000"
