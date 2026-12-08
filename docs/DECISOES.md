@@ -32,3 +32,27 @@ Os keypairs ficam fora do repo, em `~/.config/circuit-breaker/keys/` (diretorio 
 ## Modulos previstos
 
 gateway, adaptador (Coingecko), evidencia, politica, breaker, executor (processo separado), agentes, cli.
+
+## Dia 8 (2026-12-08): decisoes de implementacao
+
+- SQLite em Go puro (`modernc.org/sqlite` v1.64.0, sem CGO). Duas tabelas somente-insercao (`evidence`, `api_calls`) com gatilhos que recusam UPDATE e DELETE. Os gatilhos protegem contra erro do proprio codigo; quem tem o arquivo pode apagar o banco inteiro, e e para isso que existe a ancora na Solana (T2.4).
+- `evidence.Parse` e estrito: so aceita a forma canonica exata, entao qualquer byte alterado falha no parse ou no hash (teste percorre todos os bytes do registro de referencia).
+- Leitura do banco reverifica: `GetEvidence` refaz o hash do registro e `GetCall` refaz o SHA-256 do corpo bruto.
+- Cliente Coingecko: retry so em 429, 5xx e erro de rede; respeita `Retry-After`; cada tentativa conta no contador de chamadas (a cota da chave conta assim); resposta de falha tambem e gravada.
+- `make test-integration` faz 1 chamada real a `/ping` lendo a chave do `.env` sem imprimi-la.
+
+## Regras permanentes (Jeiel, 2026-12-08)
+
+### Seguranca de segredos, URLs e chaves (vale para todo codigo novo)
+- Chave de API, keypair e token so entram por ambiente (`.env`, permissao 600) e nunca em codigo, teste, doc, log, erro, commit ou URL.
+- Chave vai em header, nunca em query string. URL com chave embutida (ex.: RPC de provedor) nunca e logada nem gravada na evidencia.
+- Todo cliente de rede valida o destino antes de enviar segredo: so https para host conhecido (loopback so em teste), sem usuario/senha/query na URL base, e sem seguir redirect (Go repassa header customizado em redirect).
+- Erro e log passam por redacao da chave; cada cliente novo ganha um teste que procura a chave em log, erro e registro.
+- Nova dependencia ou download de terceiros: so se estiver no plano ou com OK do Jeiel.
+- `make check` (inclui `secrets-scan --all`) tem que passar antes de qualquer commit; o hook de pre-commit barra o resto.
+
+### Versionamento: gitflow
+- `main`: so o que esta pronto para entrega, sempre com tag. `develop`: integracao.
+- Trabalho em `feature/<tarefa>` (ex.: `feature/t1-3-endpoints`) saindo de `develop` e voltando por merge; correcao urgente em `hotfix/<nome>` saindo de `main`; fechamento em `release/<versao>`.
+- Commits pequenos, um assunto por commit, mensagem em PT-BR ASCII dizendo o que e por que.
+- Commit so quando o Jeiel pedir; repo publico/GitHub so com OK dele (previsto para 13 dez).
