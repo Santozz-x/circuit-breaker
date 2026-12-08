@@ -7,10 +7,10 @@ vet:
 	gofmt -l . | (! grep .)
 	go vet ./...
 
-# Chamada real a Coingecko (1 requisicao). A chave e lida do .env sem imprimir.
+# Chamadas reais a Coingecko (5 requisicoes: /ping, 2 precos de SOL, 2 de mint inexistente). A chave e lida do .env sem imprimir.
 test-integration:
 	@test -f .env || { echo "falta .env (veja .env.example)"; exit 1; }
-	@set -a; . ./.env; set +a; go test -tags integration -run TestPingReal -v -count=1 ./internal/coingecko/
+	@set -a; . ./.env; set +a; go test -tags integration -v -count=1 ./...
 
 hooks:
 	git config core.hooksPath scripts/hooks
