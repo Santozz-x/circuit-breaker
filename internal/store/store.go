@@ -206,3 +206,29 @@ func (s *Store) LastEvidenceOfType(ctx context.Context, typ string) (*evidence.R
 	}
 	return evidence.ParseAndVerify(data)
 }
+
+// ListEvidenceByTypeSince devolve, em ordem de insercao, os registros de um
+// tipo com created_at >= since, ja verificados. created_at tem formato fixo,
+// entao a comparacao de texto e a comparacao de tempo.
+func (s *Store) ListEvidenceByTypeSince(ctx context.Context, typ string, since time.Time) ([]*evidence.Record, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT record FROM evidence WHERE type = ? AND created_at >= ? ORDER BY seq`,
+		typ, since.UTC().Format("2006-01-02T15:04:05.000Z"))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*evidence.Record
+	for rows.Next() {
+		var data []byte
+		if err := rows.Scan(&data); err != nil {
+			return nil, err
+		}
+		r, err := evidence.ParseAndVerify(data)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
