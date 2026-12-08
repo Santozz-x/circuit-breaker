@@ -131,7 +131,7 @@ func (p *Policy) evaluate(d *Decision) {
 	if !p.assetSet[in.Intent.Symbol] {
 		add(CodeAssetNotAllowed, "ativo %q fora da allowlist da politica", in.Intent.Symbol)
 	}
-	if in.Asset.Symbol != in.Intent.Symbol {
+	if p.assetSet[in.Intent.Symbol] && in.Asset.Symbol != in.Intent.Symbol {
 		add(CodeAssetNotAllowed, "ativo resolvido (%q) diferente do pedido (%q)", in.Asset.Symbol, in.Intent.Symbol)
 	}
 

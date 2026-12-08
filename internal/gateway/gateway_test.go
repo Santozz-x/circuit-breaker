@@ -404,6 +404,9 @@ func TestBloqueios(t *testing.T) {
 				found = true
 			}
 		}
+		if c.code == "NO_COVERAGE" && fmt.Sprint(reasons) != "[ASSET_NOT_ALLOWED NO_COVERAGE]" {
+			t.Errorf("%s: motivos repetidos ou faltando: %v", c.nome, reasons)
+		}
 		if r.code != 200 || r.body["verdict"] != "BLOCK" || !found {
 			t.Errorf("%s: %d %s", c.nome, r.code, r.raw)
 		}
