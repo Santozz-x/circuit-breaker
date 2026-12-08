@@ -1,0 +1,24 @@
+# Politica do Circuit Breaker. Valores em USD sao strings decimais (ate 6 casas).
+# Mudou qualquer valor: muda o hash, e a mudanca fica registrada na evidencia.
+schema_version: 1
+name: demo
+version: 1
+
+limits:
+  per_operation_usd: "50"
+  daily_usd: "200"
+
+# Simbolos que precisam existir na allowlist de ativos (config/assets*.json).
+assets:
+  - SOL
+
+# Chaves publicas (devnet) que podem receber. Troque pelos destinos do ensaio.
+destinations:
+  - EtL26XkcPoTDtACgA7BYABFXqumUY2eLtxFQSScZDMTM
+
+data:
+  max_age_seconds: 60
+  max_future_skew_seconds: 5
+
+authorization:
+  validity_seconds: 120

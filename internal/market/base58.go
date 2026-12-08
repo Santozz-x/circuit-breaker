@@ -43,3 +43,6 @@ func validPubkey(s string) bool {
 	b, err := decodeBase58(s)
 	return err == nil && len(b) == 32
 }
+
+// ValidPubkey diz se s e uma chave publica Solana (base58 de 32 bytes).
+func ValidPubkey(s string) bool { return validPubkey(s) }
