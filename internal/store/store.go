@@ -192,3 +192,17 @@ func mapErr(err error, id string) error {
 	}
 	return err
 }
+
+// LastEvidenceOfType devolve o registro mais recente de um tipo, ja
+// verificado, ou ErrNotFound.
+func (s *Store) LastEvidenceOfType(ctx context.Context, typ string) (*evidence.Record, error) {
+	var data []byte
+	err := s.db.QueryRowContext(ctx, `SELECT record FROM evidence WHERE type = ? ORDER BY seq DESC LIMIT 1`, typ).Scan(&data)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return evidence.ParseAndVerify(data)
+}
