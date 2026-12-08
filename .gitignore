@@ -1,0 +1,17 @@
+# Segredos: nunca versionar
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*keypair*.json
+id.json
+keys/
+
+# Artefatos locais
+bin/
+data/
+*.db
+*.db-wal
+*.db-shm
+.cache/
