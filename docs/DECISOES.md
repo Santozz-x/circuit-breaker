@@ -56,3 +56,24 @@ gateway, adaptador (Coingecko), evidencia, politica, breaker, executor (processo
 - Trabalho em `feature/<tarefa>` (ex.: `feature/t1-3-endpoints`) saindo de `develop` e voltando por merge; correcao urgente em `hotfix/<nome>` saindo de `main`; fechamento em `release/<versao>`.
 - Commits pequenos, um assunto por commit, mensagem em PT-BR ASCII dizendo o que e por que.
 - Commit so quando o Jeiel pedir; repo publico/GitHub so com OK dele (previsto para 13 dez).
+
+## T0.2 e T0.3 concluidos (2026-12-08): envio real na devnet
+
+Saldo inicial: 5 SOL em cada carteira (recebido pelo Jeiel via faucet). Medido com `solana balance --url https://api.devnet.solana.com`.
+
+Com `solana-foundation/solana-go/v2` v2.4.0 (spike fora do repo, mesmo codigo que o executor vai usar):
+
+| Passo | Resultado |
+|---|---|
+| Transferencia de 0,01 SOL, executor -> gateway | confirmada e finalizada no slot 530846697 em ~2 s. Assinatura `5jzbBZ45d5keD5c9eTYMfVZhCqBtw7w2J4pEkqmDAziuEVuowhnvfTcFLgV9Lx3qjsQNrs6HYoeRRU1o3nDux6tp` |
+| Memo `scb1:spike-t0.3` assinado pelo gateway | finalizado no slot 530846702. Assinatura `4z4JkjWfz7b42pDbkfYvW1aCRr4LKXJUtvsVfRV1Vy7w6fgFwGhgA5FZM8uXCc2XSwCGRpuWUhTbDtE3mJSCbsmf` |
+| Taxa por transacao | 5.000 lamports (0,000005 SOL), cada uma com uma assinatura |
+| Saldos finais | executor 4.989.995.000, gateway 5.009.995.000 lamports: bate com valor + taxas |
+
+Conferido de forma independente com `solana confirm -v <assinatura> --url https://api.devnet.solana.com`: as duas com `Status: Ok`; o log do programa Memo mostra `Memo (len 15): "scb1:spike-t0.3"` e o assinante. Links: `https://explorer.solana.com/tx/<assinatura>?cluster=devnet`.
+
+Consequencias para a implementacao:
+- O fluxo simular -> enviar -> consultar status ate `confirmed` funcionou; o executor deve esperar `confirmed` com prazo (45 s no spike) e tratar ausencia como falha, nunca como sucesso.
+- Uma transacao de Memo custa so a taxa: ancorar cada decisao e viavel dentro do saldo (5 SOL = ~1 milhao de ancoras).
+- Memo de 15 bytes passou; o formato final `scb1:<hash>:<id>` tem de caber em 566 bytes (a conferir na T2.4).
+- Falta ainda: criar o token SPL de teste e as contas associadas (T5.1) e o executor de verdade (T5.2 a T5.4).
