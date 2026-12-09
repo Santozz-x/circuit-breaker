@@ -11,6 +11,9 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -68,6 +71,24 @@ var _ coingecko.Recorder = (*Store)(nil)
 func Open(path string) (*Store, error) {
 	dsn := path
 	if path != ":memory:" {
+		// ? # % quebrariam a URI "file:" e deixariam o caminho injetar parametros.
+		if path == "" || strings.ContainsAny(path, "?#%") {
+			return nil, errors.New("store: caminho do banco vazio ou com ? # %")
+		}
+		// O arquivo nasce 0600: o SQLite copia o modo do arquivo principal para
+		// o -wal e o -shm, que guardam as ultimas decisoes e respostas brutas.
+		f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
+		if err != nil {
+			return nil, fmt.Errorf("store: criar o arquivo do banco: %w", err)
+		}
+		f.Close()
+		for _, p := range []string{path, path + "-wal", path + "-shm"} {
+			if _, err := os.Stat(p); err == nil {
+				if err := os.Chmod(p, 0o600); err != nil {
+					return nil, fmt.Errorf("store: permissao de %s: %w", filepath.Base(p), err)
+				}
+			}
+		}
 		dsn = "file:" + path + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)"
 	}
 	db, err := sql.Open("sqlite", dsn)
@@ -231,4 +252,16 @@ func (s *Store) ListEvidenceByTypeSince(ctx context.Context, typ string, since t
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+// GetEvidenceBytes devolve os bytes gravados do registro, SEM verificar nada.
+// E para o `verify`, que precisa distinguir "nao existe" de "existe e foi
+// adulterado"; quem so quer o registro confiavel usa GetEvidence.
+func (s *Store) GetEvidenceBytes(ctx context.Context, id string) ([]byte, error) {
+	var data []byte
+	err := s.db.QueryRowContext(ctx, `SELECT record FROM evidence WHERE id = ?`, id).Scan(&data)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return data, err
 }

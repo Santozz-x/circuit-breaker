@@ -4,7 +4,7 @@ Gateway entre agentes autonomos e uma carteira Solana. O agente pede uma transfe
 
 Execucao na **devnet**; valoracao em USD com dados da **mainnet** (a Coingecko nao indexa devnet). Cada registro rotula as duas redes.
 
-> Estado: hackathon Long Tail (trilha AI Agents), em desenvolvimento. Hoje existem: evidencia, cliente Coingecko, ativos, politica, API do gateway e o comando `gateway`. **Ainda nao existem** (dependem de SOL de devnet ou de tarefas futuras): executor, ancora Memo, comando `verify`, breaker por ativo, auditor e agente LLM.
+> Estado: hackathon Long Tail (trilha AI Agents), em desenvolvimento. Hoje existem: evidencia, cliente Coingecko, ativos, politica, API do gateway, ancora Memo na devnet, `cbctl verify` e o auditor determinista de preco por segunda fonte. **Ainda nao existem**: executor, breaker por ativo e agente LLM.
 
 ## Rodar
 
@@ -25,7 +25,16 @@ curl -s -X POST http://127.0.0.1:8080/v1/requests \
   -d '{"request_id":"req-00000001","asset":"SOL","amount":"500000000","destination":"<chave publica permitida na politica>"}'
 ```
 
-Contrato da API, schema e codigos: `docs/GATEWAY.md`. Politica e regras: `docs/POLITICA.md`. Como a Coingecko e usada e o que foi medido: `docs/COINGECKO.md`.
+Ancorar e verificar (precisa de SOL de devnet na carteira do gateway; veja `.env.example`):
+
+```bash
+set -a; . ./.env; set +a
+go run ./cmd/cbctl anchor               # ancora as decisoes que faltam (ou CB_ANCHOR=1 no gateway)
+go run ./cmd/cbctl verify <id>          # confere hash, preco bruto, valor e o Memo na rede
+go run ./cmd/cbctl verify <id> --offline
+```
+
+Contrato da API, schema e codigos: `docs/GATEWAY.md`. Ancora e verify: `docs/ANCORA_VERIFY.md`. Auditoria: `docs/AUDITORIA.md`. Politica e regras: `docs/POLITICA.md`. Como a Coingecko e usada e o que foi medido: `docs/COINGECKO.md`.
 
 ## Testes
 

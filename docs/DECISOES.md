@@ -54,7 +54,7 @@ gateway, adaptador (Coingecko), evidencia, politica, breaker, executor (processo
 ### Versionamento: gitflow
 - `main`: so o que esta pronto para entrega, sempre com tag. `develop`: integracao.
 - Trabalho em `feature/<tarefa>` (ex.: `feature/t1-3-endpoints`) saindo de `develop` e voltando por merge; correcao urgente em `hotfix/<nome>` saindo de `main`; fechamento em `release/<versao>`.
-- Commits pequenos, um assunto por commit, mensagem em PT-BR ASCII dizendo o que e por que.
+- Commits pequenos, um assunto por commit. **Mensagens de commit (e de PR) em ingles** (regra do Jeiel, 2026-12-08): assunto no imperativo, corpo curto dizendo o que e por que. Os commits anteriores a essa data estao em PT-BR e ficam como estao (historico publicado nao se reescreve). Os docs continuam em PT-BR ASCII.
 - Commit so quando o Jeiel pedir; repo publico/GitHub so com OK dele (previsto para 13 dez).
 
 ## T0.2 e T0.3 concluidos (2026-12-08): envio real na devnet
@@ -77,3 +77,21 @@ Consequencias para a implementacao:
 - Uma transacao de Memo custa so a taxa: ancorar cada decisao e viavel dentro do saldo (5 SOL = ~1 milhao de ancoras).
 - Memo de 15 bytes passou; o formato final `scb1:<hash>:<id>` tem de caber em 566 bytes (a conferir na T2.4).
 - Falta ainda: criar o token SPL de teste e as contas associadas (T5.1) e o executor de verdade (T5.2 a T5.4).
+
+## T2.4 a T2.6 concluidos e auditoria (2026-12-08): ancora, verify e varredura do repo
+
+- Ancora Memo `scb1:<hash>:<id>` e `cbctl anchor` / `cbctl verify <id> [--offline]`; o gateway ancora sozinho com `CB_ANCHOR=1`. Detalhes e limite do modo offline: `docs/ANCORA_VERIFY.md`.
+- Medido de ponta a ponta com a Coingecko e a devnet reais: duas decisoes (uma APPROVE, uma BLOCK) e a politica ancoradas e `VERIFIED` pela rede; a mesma decisao com o valor adulterado no banco da `FAILED` (`record_hash`); o Memo conferido por fora com `solana confirm -v` (`Finalized`).
+- Auditoria: `docs/AUDITORIA.md` (7 achados corrigidos, 10 itens aceitos ou abertos). `govulncheck` nao rodou e precisa de OK para instalar.
+- Regra nova: a chave publica do gateway (`CB_ANCHOR_PUBKEY`, nao e segredo) e a raiz de confianca do verify; o `verify` recusa rodar sem ela.
+- Regra nova: o marcador `secrets-scan:allow` so vale em `*_test.go` e no autoteste do scanner.
+
+## T6.1 auditor determinista de preco (2026-12-09)
+
+- Segunda fonte = preco onchain do mesmo mint; divergencia em pontos-base, exata; tolerancia na politica (`audit.max_divergence_bps`, opcional); falha fechada (`AUDIT_UNAVAILABLE`). Detalhes: `docs/POLITICA.md`.
+- Tolerancia do exemplo: 150 bps, vinda de medicao (15 amostras de 2026-12-09, 20 a 28 bps; 86 a 105 bps em 2026-12-08). Pouca janela: revisar.
+- `cbctl verify` ganhou cinco checagens (`audit_policy`, `audit_consistent`, `audit_raw`, `audit_matches_raw`, `audit_recomputed`). A tolerancia que vale e a da politica registrada, nao a que o registro da decisao diz.
+- Achado: o parser de YAML truncava numero nao inteiro em campo inteiro (`max_age_seconds: 60.5` virava 60). Corrigido para toda a politica.
+- Nao depende da decisao D6 (LLM): T6.2 a T6.5 seguem esperando provedor, modelo e chave.
+- Mutacao no codigo novo: 32 mutantes; 7 sobreviveram na primeira rodada e 4 geraram teste novo (erro com segundo preco valido, motivo errado em DIVERGENT, divergencia exatamente na tolerancia, politica certa entre varias registradas), todos mortos depois. Restam 3 equivalentes (guardas redundantes que reprovam do mesmo jeito) e 2 mutantes que nao compilam e ficaram sem teste.
+- Medido de ponta a ponta com a Coingecko real: tolerancia de 500 bps aprova e tolerancia de 1 bp bloqueia por `PRICE_DIVERGENCE` (47,50 bps medidos); em ambos as 5 checagens `audit_*` deram OK.

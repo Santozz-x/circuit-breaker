@@ -6,7 +6,7 @@ Pacote `internal/gateway`. O gateway autentica o agente, valida o pedido, aplica
 
 | Rota | Resposta |
 |---|---|
-| `POST /v1/requests` | decisao (200), erro de formato (400), 401, 409, 413, 415, 500 |
+| `POST /v1/requests` | decisao (200), erro de formato (400), 401, 409, 413, 415, 429, 500 |
 | `GET /healthz` | `{"status":"ok"}`, sem autenticacao e sem informacao interna |
 | qualquer outra | 404 (metodo errado: 405 com `Allow`) |
 
@@ -37,6 +37,10 @@ Gerar um par: `go run ./cmd/cbctl token new`. O token vai para o agente; a linha
 - Toda decisao, inclusive BLOCK, vira evidencia. Se gravar falhar, a resposta e 500: **sem evidencia nao ha aprovacao**.
 - Ativo fora da allowlist de ativos vira BLOCK `NO_COVERAGE`, gravado.
 
+## Auditoria por segunda fonte
+
+Quando a politica traz `audit`, o gateway consulta o preco onchain do mesmo mint depois de obter o preco principal e passa os dois ao motor (`policy.Inputs.Audit`). `gateway.New` **recusa subir** se a politica exige auditoria e `Config.Audit` nao foi configurado. Pedido repetido devolve a decisao original e nao consulta de novo; politica sem auditoria nao faz a segunda chamada. As duas chamadas brutas ficam guardadas, e o `verify` confere a segunda (ver `docs/ANCORA_VERIFY.md`).
+
 ## Limite diario
 
 Soma o valor das decisoes APPROVE das ultimas 24 h (janela movel, fronteira inclusiva), de **todos os agentes**: o limite e da carteira. Aprovado e ainda nao executado conta como gasto (conservador); BLOCK nao conta. Falha ao ler o gasto vira BLOCK `SPEND_UNKNOWN`. "Ler gasto, decidir e gravar" e uma secao critica unica (`decideMu`), entao 40 pedidos simultaneos de 50 USD com limite de 200 aprovam exatamente 4. Duplicatas simultaneas do mesmo id avaliam uma vez so (trava por id).
@@ -44,5 +48,6 @@ Soma o valor das decisoes APPROVE das ultimas 24 h (janela movel, fronteira incl
 ## Limites conhecidos
 
 - Trava em memoria: vale para um processo. Mais de uma instancia do gateway sobre o mesmo banco precisa de trava no banco (a unicidade do id de evidencia ja barra a duplicata, mas nao o estouro do limite diario).
-- Sem rate limit por agente nem TLS proprio: o gateway deve ficar atras de um proxy que termine TLS, ou ser exposto so em loopback/rede privada.
+- Limite por agente: balde de fichas, 60 pedidos/min por padrao (`CB_RATE_PER_MINUTE`, 1 a 6000), aplicado depois da autenticacao; excedido = HTTP 429 com `Retry-After`, sem chamar a Coingecko nem gravar nada. Em memoria (um processo).
+- Sem TLS proprio: o gateway deve ficar atras de um proxy que termine TLS, ou ser exposto so em loopback/rede privada.
 - A chave Demo da Coingecko continua nao medida (ver `docs/COINGECKO.md`).

@@ -11,6 +11,7 @@ import (
 	"math/big"
 	"mime"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -40,6 +41,12 @@ type QuoteSource interface {
 	Price(ctx context.Context, a market.Asset) (*market.Quote, error)
 }
 
+// AuditSource confere o preco principal por uma segunda fonte (T6.1). So e
+// consultada quando a politica exige auditoria.
+type AuditSource interface {
+	Audit(ctx context.Context, a market.Asset, primary *market.Quote) *market.Audit
+}
+
 // CoingeckoQuotes e a fonte de producao: /simple/token_price, que informa o
 // instante do preco.
 type CoingeckoQuotes struct{ Client market.Getter }
@@ -49,15 +56,24 @@ func (c CoingeckoQuotes) Price(ctx context.Context, a market.Asset) (*market.Quo
 	return market.SimplePrice(ctx, c.Client, a)
 }
 
-// Config monta o handler. Tudo e obrigatorio, menos Now e Log.
+// Audit implementa AuditSource com o preco onchain do mesmo mint.
+func (c CoingeckoQuotes) Audit(ctx context.Context, a market.Asset, primary *market.Quote) *market.Audit {
+	return market.AuditPrice(ctx, c.Client, a, primary)
+}
+
+// Config monta o handler. Tudo e obrigatorio, menos Now, Log, RatePerMinute e
+// Audit (que passa a ser obrigatorio quando a politica exige auditoria).
 type Config struct {
 	Agents   *Agents
 	Registry *market.Registry
 	Policy   *policy.Policy
 	Ledger   Ledger
 	Quotes   QuoteSource
+	Audit    AuditSource
 	Now      func() time.Time
 	Log      *log.Logger
+	// RatePerMinute e o limite de pedidos por agente (0 = DefaultRatePerMinute).
+	RatePerMinute int
 }
 
 // Handler e o http.Handler do gateway.
@@ -65,6 +81,7 @@ type Handler struct {
 	cfg      Config
 	keyLocks [lockStripes]sync.Mutex
 	decideMu sync.Mutex // serializa "gasto do dia -> decisao -> gravacao"
+	limit    *limiter
 }
 
 // New valida a configuracao.
@@ -72,13 +89,16 @@ func New(cfg Config) (*Handler, error) {
 	if cfg.Agents == nil || cfg.Registry == nil || cfg.Policy == nil || cfg.Ledger == nil || cfg.Quotes == nil {
 		return nil, errors.New("gateway: Agents, Registry, Policy, Ledger e Quotes sao obrigatorios")
 	}
+	if cfg.Policy.AuditEnabled() && cfg.Audit == nil {
+		return nil, errors.New("gateway: a politica exige auditoria por segunda fonte, mas Audit nao foi configurado")
+	}
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
 	if cfg.Log == nil {
 		cfg.Log = log.New(discard{}, "", 0)
 	}
-	return &Handler{cfg: cfg}, nil
+	return &Handler{cfg: cfg, limit: newLimiter(cfg.RatePerMinute)}, nil
 }
 
 type discard struct{}
@@ -125,6 +145,12 @@ func (h *Handler) handleRequest(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		w.Header().Set("WWW-Authenticate", `Bearer realm="circuit-breaker"`)
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+		return
+	}
+	// 1b. Limite por agente, depois da autenticacao e antes de qualquer custo.
+	if ok, wait := h.limit.allow(agentID, h.cfg.Now()); !ok {
+		w.Header().Set("Retry-After", strconv.Itoa(int(wait/time.Second)))
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "rate_limited"})
 		return
 	}
 	// 2. Formato do pedido.
@@ -188,6 +214,10 @@ func (h *Handler) process(ctx context.Context, agentID string, req *Request) (an
 		in.Quote, in.QuoteErr = h.cfg.Quotes.Price(ctx, asset)
 		if in.QuoteErr != nil {
 			in.Quote = nil
+		}
+		// Segunda fonte: so quando a politica exige e ha preco a conferir.
+		if in.Quote != nil && h.cfg.Policy.AuditEnabled() {
+			in.Audit = h.cfg.Audit.Audit(ctx, asset, in.Quote)
 		}
 	}
 

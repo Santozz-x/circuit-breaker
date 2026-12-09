@@ -15,13 +15,13 @@ Pacote: `internal/market`. Recibo de cada chamada: `internal/coingecko` (corpo b
 ## O que a medicao ensinou
 
 1. **Mint inexistente nao da erro**: HTTP 200 com `token_prices: {}` (onchain) ou `{}` (simple). Cobertura = mint presente na resposta.
-2. **Fontes divergem**: SOL em 2026-12-08, `/simple` 59,86 e onchain 60,49 (1,05%). Isso e material para o auditor (T6.1); a tolerancia tem que sair de dado, nao de chute.
+2. **Fontes divergem**: SOL em 2026-12-08, `/simple` 59,86 e onchain 60,49 (1,05%). O auditor (T6.1) usa essa diferenca; a tolerancia saiu de dado: 15 amostras em 2026-12-09 deram 20,15 a 28,18 bps (mediana 24,96; o preco onchain ficou constante em 62,5658 durante os ~5 minutos, enquanto o `/simple` variou entre 62,39 e 62,44). Ver `docs/POLITICA.md`.
 3. **So o `/simple` informa o instante** (`last_updated_at`, 6 s de idade na medicao). O preco onchain nao informa nenhum. Por isso o frescor usa so o instante da fonte: dado sem instante e recusado (`MISSING_TIMESTAMP`), e o instante em que nos recebemos a resposta nunca vale como frescor.
 4. **O `/simple` devolve numero JSON de ponto flutuante** (ex.: `59.97`); o onchain devolve string. O parse guarda o literal como string e todas as contas usam `math/big`.
 
 ## Motivos de recusa deste modulo (codigos estaveis)
 
-`NO_COVERAGE`, `STALE_DATA`, `MISSING_TIMESTAMP`, `FUTURE_TIMESTAMP`.
+`NO_COVERAGE`, `STALE_DATA`, `MISSING_TIMESTAMP`, `FUTURE_TIMESTAMP`. O auditor acrescenta `PRICE_DIVERGENCE` e `AUDIT_UNAVAILABLE` (na politica).
 
 ## O que NAO foi medido
 

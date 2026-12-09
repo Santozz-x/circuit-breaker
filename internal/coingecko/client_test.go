@@ -256,7 +256,7 @@ func TestBaseURLInsegurasSaoRecusadas(t *testing.T) {
 		"http://pro-api.coingecko.com/api/v3",          // sem TLS
 		"https://evil.example.com/api/v3",              // host desconhecido
 		"https://pro-api.coingecko.com.evil.io/api/v3", // sufixo enganoso
-		"https://user:pw@pro-api.coingecko.com/api/v3", // credenciais na URL
+		"https://user:pw@pro-api.coingecko.com/api/v3", // credenciais na URL // secrets-scan:allow
 		"https://pro-api.coingecko.com/api/v3?k=1",     // query
 		"ftp://pro-api.coingecko.com/",                 // esquema
 		"pro-api.coingecko.com/api/v3",                 // sem esquema

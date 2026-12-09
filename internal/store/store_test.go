@@ -185,3 +185,12 @@ func hashHex(b []byte) string {
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
 }
+
+func TestCaminhoDoBancoComCaracteresDeURIERecusado(t *testing.T) {
+	for _, p := range []string{"", "x.db?mode=ro", "a#b.db", "a%20b.db"} {
+		if s, err := Open(p); err == nil {
+			s.Close()
+			t.Errorf("%q deveria ser recusado", p)
+		}
+	}
+}

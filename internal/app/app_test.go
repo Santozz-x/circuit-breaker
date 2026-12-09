@@ -373,3 +373,52 @@ func TestServeFalhaSeAPortaEstaOcupada(t *testing.T) {
 		t.Fatal("esperava erro de porta ocupada")
 	}
 }
+
+// postOnce e como post, mas devolve codigo 0 se a conexao falhar (servidor subindo).
+func postOnce(t *testing.T, url, token, body string) (int, map[string]any) {
+	t.Helper()
+	req, _ := http.NewRequest(http.MethodPost, url+"/v1/requests", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return 0, nil
+	}
+	defer resp.Body.Close()
+	var m map[string]any
+	_ = json.NewDecoder(resp.Body).Decode(&m)
+	return resp.StatusCode, m
+}
+
+// Pasta preexistente e aberta (0755): o banco e os arquivos -wal e -shm, que
+// guardam as ultimas decisoes e respostas brutas, nunca podem ficar legiveis
+// por outros.
+func TestArquivosDoBancoSao0600MesmoEmPastaAberta(t *testing.T) {
+	f := newFixture(t)
+	dir := filepath.Dir(f.cfg.DBPath)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	a, err := Build(context.Background(), f.cfg, quiet(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Store.Close()
+	srv := httptest.NewServer(a.Handler)
+	defer srv.Close()
+	if code, _ := post(t, srv.URL, f.token, solBody("req-00000001", "500000000")); code != 200 {
+		t.Fatal(code)
+	}
+	ents, _ := os.ReadDir(dir)
+	seen := 0
+	for _, e := range ents {
+		i, _ := e.Info()
+		seen++
+		if i.Mode().Perm()&0o077 != 0 {
+			t.Errorf("%s com permissao %v", e.Name(), i.Mode().Perm())
+		}
+	}
+	if seen < 3 {
+		t.Errorf("esperava banco, -wal e -shm; viu %d arquivos", seen)
+	}
+}
