@@ -33,9 +33,10 @@ import (
 const (
 	// Endpoint is the only host the key is ever sent to.
 	Endpoint = "https://generativelanguage.googleapis.com/v1beta"
-	// DefaultModel is the model Google points new free-tier users to. Measured
-	// on 2026-12-09: answers in about 2 s and honors responseMimeType.
-	DefaultModel = "gemini-3.5-flash-lite"
+	// DefaultModel is the model with a complete injection-suite measurement on
+	// the current prompt (docs/INJECTION.md): typically under 1.5 s and it
+	// honors responseMimeType.
+	DefaultModel = "gemini-3.1-flash-lite"
 
 	maxResponseBytes = 256 << 10
 	maxOutputTokens  = 1024
