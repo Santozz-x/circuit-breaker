@@ -34,7 +34,7 @@ const (
 )
 
 const policyYAML = `schema_version: 1
-name: teste
+name: test
 version: 1
 limits:
   per_operation_usd: "50"
@@ -57,18 +57,18 @@ type world struct {
 	now      time.Time
 	decision *evidence.Record
 	call     coingecko.CallRecord
-	call2    coingecko.CallRecord // segunda fonte (so com auditoria)
+	call2    coingecko.CallRecord // second source (only with audit)
 	polID    string
 }
 
 type opts struct {
 	skipPolicy bool
 	skipAnchor bool
-	block      bool   // decisao BLOCK por falha de dado (sem preco)
-	auditBps   int    // > 0: politica com auditoria nessa tolerancia (a resposta onchain real de 2026-12-08 da 86,37 bps)
-	auditErr   bool   // com auditoria: a segunda fonte falha (FALHA INJETADA)
-	secondUSD  string // com auditoria: preco da segunda fonte no lugar do REPLAY real
-	priorPol   bool   // registra antes uma politica diferente (outro hash, outra tolerancia)
+	block      bool   // BLOCK decision from a data failure (no price)
+	auditBps   int    // > 0: policy with audit at this tolerance (the real onchain response of 2026-12-08 gives 86.37 bps)
+	auditErr   bool   // with audit: the second source fails (INJECTED FAILURE)
+	secondUSD  string // with audit: second source price in place of the real REPLAY
+	priorPol   bool   // registers a different policy first (another hash, another tolerance)
 }
 
 func newWorld(t *testing.T, o opts) *world {
@@ -80,7 +80,7 @@ func newWorld(t *testing.T, o opts) *world {
 	}
 	t.Cleanup(func() { w.st.Close() })
 	w.key, _ = solana.NewRandomPrivateKey()
-	// Relogio logo depois do instante da fonte da resposta real capturada (REPLAY).
+	// Clock right after the source time of the captured real response (REPLAY).
 	w.now = time.Unix(1796734503+5, 0).UTC()
 
 	yamlDoc := policyYAML
@@ -120,12 +120,12 @@ func newWorld(t *testing.T, o opts) *world {
 	}
 
 	in := policy.Inputs{
-		Intent:        policy.Intent{RequestID: "req-00000001", Agent: "agente-a", Symbol: "SOL", Amount: 500_000_000, Destination: destA},
+		Intent:        policy.Intent{RequestID: "req-00000001", Agent: "agent-a", Symbol: "SOL", Amount: 500_000_000, Destination: destA},
 		Asset:         market.Asset{Symbol: "SOL", Native: true, MainnetMint: wSOL, Decimals: 9},
 		DailySpentUSD: new(bigRat).Rat(), Now: w.now,
 	}
 	if o.block {
-		in.QuoteErr = errors.New("FALHA INJETADA: Coingecko fora")
+		in.QuoteErr = errors.New("INJECTED FAILURE: Coingecko down")
 	} else {
 		q, err := market.ParseSimple(&w.call, wSOL)
 		if err != nil {
@@ -135,7 +135,7 @@ func newWorld(t *testing.T, o opts) *world {
 	}
 	if o.auditBps > 0 && !o.block {
 		if o.auditErr {
-			in.Audit = &market.Audit{Err: errors.New("FALHA INJETADA: segunda fonte fora")}
+			in.Audit = &market.Audit{Err: errors.New("INJECTED FAILURE: second source down")}
 		} else {
 			body2, err := os.ReadFile("../market/testdata/replay_onchain_token_price_2026-12-08.json")
 			if err != nil {
@@ -154,7 +154,7 @@ func newWorld(t *testing.T, o opts) *world {
 		}
 	}
 	d := pol.Evaluate(in)
-	if w.decision, err = d.Record("dec_agente-a_req-00000001", ""); err != nil {
+	if w.decision, err = d.Record("dec_agent-a_req-00000001", ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.st.AppendEvidence(ctx, w.decision); err != nil {
@@ -166,7 +166,7 @@ func newWorld(t *testing.T, o opts) *world {
 	return w
 }
 
-// replayGetter devolve sempre a mesma resposta gravada (REPLAY).
+// replayGetter always returns the same recorded response (REPLAY).
 type replayGetter struct{ rec *coingecko.CallRecord }
 
 func (g replayGetter) Get(context.Context, string, map[string]string) (*coingecko.CallRecord, error) {
@@ -194,7 +194,7 @@ func (w *world) verify(id string, o verify.Options) verify.Report {
 	return verify.Verify(ctx, w.st, id, o)
 }
 
-// db abre uma segunda conexao: e o atacante com acesso ao arquivo.
+// attacker opens a second connection: it is the attacker with access to the file.
 func (w *world) attacker() *sql.DB {
 	w.t.Helper()
 	db, err := sql.Open("sqlite", "file:"+w.path+"?_pragma=busy_timeout(5000)")
@@ -210,7 +210,7 @@ func (w *world) attacker() *sql.DB {
 	return db
 }
 
-// rewrite altera o corpo de um registro e REFAZ o hash (o atacante esperto).
+// rewrite alters the body of a record and REDOES the hash (the clever attacker).
 func (w *world) rewrite(id string, mutate func(body map[string]any)) {
 	w.t.Helper()
 	data, err := w.st.GetEvidenceBytes(ctx, id)
@@ -240,7 +240,7 @@ func status(r verify.Report, name string) verify.Status {
 			return c.Status
 		}
 	}
-	return "ausente"
+	return "absent"
 }
 
 func dump(r verify.Report) string {
@@ -254,18 +254,18 @@ func dump(r verify.Report) string {
 func expect(t *testing.T, r verify.Report, want verify.Verdict, fails ...string) {
 	t.Helper()
 	if got := r.Verdict(); got != want {
-		t.Errorf("veredito %s, esperado %s%s", got, want, dump(r))
+		t.Errorf("verdict %s, expected %s%s", got, want, dump(r))
 	}
 	for _, name := range fails {
 		if s := status(r, name); s != verify.Fail {
-			t.Errorf("checagem %s: %s, esperado FAIL%s", name, s, dump(r))
+			t.Errorf("check %s: %s, expected FAIL%s", name, s, dump(r))
 		}
 	}
 }
 
-// ---------- caminho feliz ----------
+// ---------- happy path ----------
 
-func TestDecisaoIntactaVerificaPonteAPonta(t *testing.T) {
+func TestIntactDecisionVerifiesEndToEnd(t *testing.T) {
 	w := newWorld(t, opts{})
 	r := w.verify(w.decision.ID, w.online())
 	expect(t, r, verify.Verified)
@@ -279,43 +279,43 @@ func TestDecisaoIntactaVerificaPonteAPonta(t *testing.T) {
 	t.Log(dump(r))
 }
 
-func TestOfflineNaoPrometeOQueNaoConferiu(t *testing.T) {
+func TestOfflineDoesNotPromiseWhatItDidNotCheck(t *testing.T) {
 	w := newWorld(t, opts{})
 	r := w.verify(w.decision.ID, w.offline())
 	expect(t, r, verify.VerifiedOffline)
 	for _, n := range []string{"chain_tx_succeeded", "chain_signature_valid", "chain_signer", "chain_memo", "chain_slot"} {
 		if status(r, n) != verify.Skip {
-			t.Errorf("%s deveria estar SKIP offline", n)
+			t.Errorf("%s should be SKIP offline", n)
 		}
 	}
 }
 
-func TestPolicyChangeTambemVerifica(t *testing.T) {
+func TestPolicyChangeAlsoVerifies(t *testing.T) {
 	w := newWorld(t, opts{})
 	expect(t, w.verify(w.polID, w.online()), verify.Verified)
 }
 
-func TestDecisaoBloqueadaPorFalhaDeDadoVerifica(t *testing.T) {
+func TestDecisionBlockedByDataFailureVerifies(t *testing.T) {
 	w := newWorld(t, opts{block: true})
 	r := w.verify(w.decision.ID, w.online())
 	expect(t, r, verify.Verified)
-	if status(r, "quote_raw") != verify.NA || status(r, "value_recomputed") != "ausente" {
-		t.Errorf("sem preco, as checagens de preco nao se aplicam%s", dump(r))
+	if status(r, "quote_raw") != verify.NA || status(r, "value_recomputed") != "absent" {
+		t.Errorf("without a price, the price checks do not apply%s", dump(r))
 	}
 }
 
-func TestRegistroDeAncoraSoVerificaOHash(t *testing.T) {
+func TestAnchorRecordOnlyVerifiesTheHash(t *testing.T) {
 	w := newWorld(t, opts{})
 	r := w.verify(anchor.AnchorID(w.decision.ID), w.online())
 	expect(t, r, verify.Verified)
 	if len(r.Checks) != 1 {
-		t.Errorf("esperava so record_hash:%s", dump(r))
+		t.Errorf("expected only record_hash:%s", dump(r))
 	}
 }
 
-// ---------- ausencias ----------
+// ---------- absences ----------
 
-func TestNaoAncoradoFicaIncompleto(t *testing.T) {
+func TestNotAnchoredIsIncomplete(t *testing.T) {
 	w := newWorld(t, opts{skipAnchor: true})
 	r := w.verify(w.decision.ID, w.online())
 	expect(t, r, verify.Incomplete)
@@ -324,14 +324,14 @@ func TestNaoAncoradoFicaIncompleto(t *testing.T) {
 	}
 }
 
-func TestRegistroInexistenteReprova(t *testing.T) {
+func TestMissingRecordFails(t *testing.T) {
 	w := newWorld(t, opts{})
-	expect(t, w.verify("dec_nao_existe_01", w.online()), verify.Failed, "record_exists")
+	expect(t, w.verify("dec_does_not_exist_01", w.online()), verify.Failed, "record_exists")
 }
 
-// ---------- S5: adulteracao detectada ----------
+// ---------- S5: tampering detected ----------
 
-func TestBytesAdulteradosSemRefazerOHash(t *testing.T) {
+func TestTamperedBytesWithoutRedoingTheHash(t *testing.T) {
 	w := newWorld(t, opts{})
 	if _, err := w.attacker().Exec(`UPDATE evidence SET record = replace(record, '29.985', '2.985') WHERE id = ?`, w.decision.ID); err != nil {
 		t.Fatal(err)
@@ -339,7 +339,7 @@ func TestBytesAdulteradosSemRefazerOHash(t *testing.T) {
 	expect(t, w.verify(w.decision.ID, w.offline()), verify.Failed, "record_hash")
 }
 
-func TestAtacanteRefazOHashEMudaOValor(t *testing.T) {
+func TestAttackerRedoesTheHashAndChangesTheValue(t *testing.T) {
 	w := newWorld(t, opts{})
 	w.rewrite(w.decision.ID, func(b map[string]any) {
 		b["valuation"].(map[string]any)["value_usd"] = "1.000000"
@@ -347,21 +347,21 @@ func TestAtacanteRefazOHashEMudaOValor(t *testing.T) {
 	r := w.verify(w.decision.ID, w.offline())
 	expect(t, r, verify.Failed, "anchor_binds_record", "value_recomputed")
 	if status(r, "record_hash") != verify.OK {
-		t.Error("o hash refeito fecha; o que denuncia e a ancora e o recalculo")
+		t.Error("the redone hash closes; what gives it away is the anchor and the recomputation")
 	}
 }
 
-func TestAtacanteRefazOHashEMudaOPreco(t *testing.T) {
+func TestAttackerRedoesTheHashAndChangesThePrice(t *testing.T) {
 	w := newWorld(t, opts{})
 	w.rewrite(w.decision.ID, func(b map[string]any) {
 		v := b["valuation"].(map[string]any)
 		v["price_usd"] = "1"
-		v["value_usd"] = "0.500000" // coerente com o preco falso
+		v["value_usd"] = "0.500000" // consistent with the fake price
 	})
 	expect(t, w.verify(w.decision.ID, w.offline()), verify.Failed, "quote_matches_raw", "anchor_binds_record")
 }
 
-func TestAtacanteMudaODestinoEARefazOHash(t *testing.T) {
+func TestAttackerChangesTheDestinationAndRedoesTheHash(t *testing.T) {
 	w := newWorld(t, opts{})
 	w.rewrite(w.decision.ID, func(b map[string]any) {
 		b["intent"].(map[string]any)["destination"] = "11111111111111111111111111111111"
@@ -369,18 +369,19 @@ func TestAtacanteMudaODestinoEARefazOHash(t *testing.T) {
 	expect(t, w.verify(w.decision.ID, w.offline()), verify.Failed, "anchor_binds_record")
 }
 
-func TestVeredictoForjadoSemCoerencia(t *testing.T) {
+func TestForgedVerdictWithoutConsistency(t *testing.T) {
 	w := newWorld(t, opts{})
 	w.rewrite(w.decision.ID, func(b map[string]any) {
-		b["verdict"] = "BLOCK" // diz BLOCK mas sem motivo e com validade
+		b["verdict"] = "BLOCK" // says BLOCK but without a reason and with a validity
 	})
 	expect(t, w.verify(w.decision.ID, w.offline()), verify.Failed, "verdict_consistent", "anchor_binds_record")
 }
 
-// O ataque completo: muda a decisao, refaz o hash E forja o registro de ancora
-// para combinar. Offline isso passa (o limite honesto do modo offline); online
-// o Memo que esta na rede ainda tem o hash antigo e o ataque cai.
-func TestAtaqueCompletoSoCaiConsultandoARede(t *testing.T) {
+// The complete attack: changes the decision, redoes the hash AND forges the
+// anchor record to match. Offline this passes (the honest limit of offline
+// mode); online the Memo on the network still has the old hash and the attack
+// fails.
+func TestCompleteAttackOnlyFailsWhenQueryingTheNetwork(t *testing.T) {
 	w := newWorld(t, opts{})
 	w.rewrite(w.decision.ID, func(b map[string]any) {
 		b["intent"].(map[string]any)["destination"] = "11111111111111111111111111111111"
@@ -393,12 +394,12 @@ func TestAtaqueCompletoSoCaiConsultandoARede(t *testing.T) {
 	})
 	off := w.verify(w.decision.ID, w.offline())
 	if off.Verdict() != verify.VerifiedOffline {
-		t.Errorf("documentado: offline nao pega o ataque completo; veredito %s%s", off.Verdict(), dump(off))
+		t.Errorf("documented: offline does not catch the complete attack; verdict %s%s", off.Verdict(), dump(off))
 	}
 	expect(t, w.verify(w.decision.ID, w.online()), verify.Failed, "chain_memo")
 }
 
-func TestCorpoBrutoAdulterado(t *testing.T) {
+func TestTamperedRawBody(t *testing.T) {
 	w := newWorld(t, opts{})
 	if _, err := w.attacker().Exec(`UPDATE api_calls SET body = replace(body, x'35392e3937', x'31302e3030') WHERE id = ?`, w.call.ID); err != nil {
 		t.Fatal(err)
@@ -406,7 +407,7 @@ func TestCorpoBrutoAdulterado(t *testing.T) {
 	expect(t, w.verify(w.decision.ID, w.offline()), verify.Failed, "quote_raw")
 }
 
-func TestCorpoBrutoTrocadoComHashRefeito(t *testing.T) {
+func TestRawBodySwappedWithRedoneHash(t *testing.T) {
 	w := newWorld(t, opts{})
 	fake := []byte(strings.Replace(string(w.call.Body), `"usd":59.97`, `"usd":10.00`, 1))
 	sum := sha256.Sum256(fake)
@@ -416,11 +417,11 @@ func TestCorpoBrutoTrocadoComHashRefeito(t *testing.T) {
 	r := w.verify(w.decision.ID, w.offline())
 	expect(t, r, verify.Failed, "quote_matches_raw")
 	if status(r, "quote_raw") != verify.OK {
-		t.Error("com o hash refeito o corpo bruto fecha; o preco registrado e que nao bate")
+		t.Error("with the hash redone the raw body closes; it is the recorded price that does not match")
 	}
 }
 
-func TestChamadaBrutaApagadaReprova(t *testing.T) {
+func TestDeletedRawCallFails(t *testing.T) {
 	w := newWorld(t, opts{})
 	if _, err := w.attacker().Exec(`DELETE FROM api_calls WHERE id = ?`, w.call.ID); err != nil {
 		t.Fatal(err)
@@ -428,12 +429,12 @@ func TestChamadaBrutaApagadaReprova(t *testing.T) {
 	expect(t, w.verify(w.decision.ID, w.offline()), verify.Failed, "quote_raw")
 }
 
-func TestPoliticaNuncaRegistradaReprova(t *testing.T) {
+func TestNeverRegisteredPolicyFails(t *testing.T) {
 	w := newWorld(t, opts{skipPolicy: true})
 	expect(t, w.verify(w.decision.ID, w.online()), verify.Failed, "policy_registered")
 }
 
-func TestRegistroDeAncoraAdulterado(t *testing.T) {
+func TestTamperedAnchorRecord(t *testing.T) {
 	w := newWorld(t, opts{})
 	if _, err := w.attacker().Exec(`UPDATE evidence SET record = replace(record, 'finalized', 'processed') WHERE id = ?`, anchor.AnchorID(w.decision.ID)); err != nil {
 		t.Fatal(err)
@@ -441,22 +442,22 @@ func TestRegistroDeAncoraAdulterado(t *testing.T) {
 	expect(t, w.verify(w.decision.ID, w.offline()), verify.Failed, "anchor_record")
 }
 
-// ---------- adulteracao na rede / ancora forjada ----------
+// ---------- tampering on the network / forged anchor ----------
 
 func forgeAnchor(w *world, mutate func(b map[string]any)) {
 	w.rewrite(anchor.AnchorID(w.decision.ID), mutate)
 }
 
-func TestAncoraCitaTransacaoQueNaoExiste(t *testing.T) {
+func TestAnchorCitesATransactionThatDoesNotExist(t *testing.T) {
 	w := newWorld(t, opts{})
 	forgeAnchor(w, func(b map[string]any) { b["signature"] = solana.Signature{1, 2, 3}.String() })
 	expect(t, w.verify(w.decision.ID, w.online()), verify.Failed, "chain_tx_succeeded")
 }
 
-func TestAncoraDeOutroRegistroNaoServe(t *testing.T) {
+func TestAnchorOfAnotherRecordDoesNotWork(t *testing.T) {
 	w := newWorld(t, opts{})
-	// Ancora legitima de OUTRO registro: o atacante reaproveita a assinatura dela.
-	other, _ := evidence.New("dec_outro_req-00000009", "decision", w.now, "", map[string]any{"x": int64(1)})
+	// Legitimate anchor of ANOTHER record: the attacker reuses its signature.
+	other, _ := evidence.New("dec_other_req-00000009", "decision", w.now, "", map[string]any{"x": int64(1)})
 	if err := w.st.AppendEvidence(ctx, other); err != nil {
 		t.Fatal(err)
 	}
@@ -468,23 +469,23 @@ func TestAncoraDeOutroRegistroNaoServe(t *testing.T) {
 	r := w.verify(w.decision.ID, w.online())
 	expect(t, r, verify.Failed, "chain_memo")
 	if status(r, "chain_signature_valid") != verify.OK {
-		t.Error("a assinatura da transacao alheia e valida; o que falha e o texto do memo")
+		t.Error("the signature of the other transaction is valid; what fails is the memo text")
 	}
 }
 
-func TestChaveEsperadaDiferenteReprova(t *testing.T) {
+func TestDifferentExpectedKeyFails(t *testing.T) {
 	w := newWorld(t, opts{})
 	other, _ := solana.NewRandomPrivateKey()
 	r := w.verify(w.decision.ID, verify.Options{Chain: w.chain, Signer: other.PublicKey()})
 	expect(t, r, verify.Failed, "anchor_signer", "chain_signer")
 }
 
-func TestOnlineSemChaveEsperadaNaoVerifica(t *testing.T) {
+func TestOnlineWithoutExpectedKeyDoesNotVerify(t *testing.T) {
 	w := newWorld(t, opts{})
 	expect(t, w.verify(w.decision.ID, verify.Options{Chain: w.chain}), verify.Failed, "chain_signer")
 }
 
-func TestTransacaoFalhouNaRede(t *testing.T) {
+func TestTransactionFailedOnTheNetwork(t *testing.T) {
 	w := newWorld(t, opts{})
 	sig := solana.MustSignatureFromBase58(w.anchorBody(w.decision.ID)["signature"].(string))
 	w.chain.Tamper(sig, func(i *anchor.TxInfo) { i.Err = "InstructionError" })
@@ -499,32 +500,32 @@ func (w *world) anchorBody(id string) map[string]any {
 	return rec.Body
 }
 
-func TestMemoAdulteradoNaRedeInvalidaAAssinatura(t *testing.T) {
+func TestTamperedMemoOnTheNetworkInvalidatesTheSignature(t *testing.T) {
 	w := newWorld(t, opts{})
 	sig := solana.MustSignatureFromBase58(w.anchorBody(w.decision.ID)["signature"].(string))
 	w.chain.Tamper(sig, func(i *anchor.TxInfo) {
-		i.Tx.Message.Instructions[0].Data = []byte("scb1:" + strings.Repeat("0", 64) + ":dec_agente-a_req-00000001")
+		i.Tx.Message.Instructions[0].Data = []byte("scb1:" + strings.Repeat("0", 64) + ":dec_agent-a_req-00000001")
 	})
 	expect(t, w.verify(w.decision.ID, w.online()), verify.Failed, "chain_signature_valid", "chain_memo")
 }
 
-func TestTransacaoNaoAssinadaPelaChave(t *testing.T) {
+func TestTransactionNotSignedByTheKey(t *testing.T) {
 	w := newWorld(t, opts{})
 	sig := solana.MustSignatureFromBase58(w.anchorBody(w.decision.ID)["signature"].(string))
 	w.chain.Tamper(sig, func(i *anchor.TxInfo) { i.Tx.Signatures[0] = solana.Signature{9, 9} })
 	expect(t, w.verify(w.decision.ID, w.online()), verify.Failed, "chain_signature_valid")
 }
 
-func TestSlotDivergenteReprova(t *testing.T) {
+func TestDivergentSlotFails(t *testing.T) {
 	w := newWorld(t, opts{})
 	sig := solana.MustSignatureFromBase58(w.anchorBody(w.decision.ID)["signature"].(string))
 	w.chain.Tamper(sig, func(i *anchor.TxInfo) { i.Slot += 5 })
 	expect(t, w.verify(w.decision.ID, w.online()), verify.Failed, "chain_slot")
 }
 
-func TestRedeForaFicaIncompletoNaoAprovado(t *testing.T) {
+func TestNetworkDownIsIncompleteNotApproved(t *testing.T) {
 	w := newWorld(t, opts{})
-	w.chain.TxError = errors.New("FALHA INJETADA: rede fora")
+	w.chain.TxError = errors.New("INJECTED FAILURE: network down")
 	r := w.verify(w.decision.ID, w.online())
 	expect(t, r, verify.Incomplete)
 	if status(r, "chain_tx_succeeded") != verify.Missing {
@@ -532,8 +533,8 @@ func TestRedeForaFicaIncompletoNaoAprovado(t *testing.T) {
 	}
 }
 
-func TestMemoNaRedeSoVale_ComProgramaMemo(t *testing.T) {
-	// Uma transacao do tipo certo, com o texto certo, mas em OUTRO programa nao conta.
+func TestMemoOnTheNetworkOnlyCountsWithTheMemoProgram(t *testing.T) {
+	// A transaction of the right kind, with the right text, but on ANOTHER program does not count.
 	w := newWorld(t, opts{})
 	sig := solana.MustSignatureFromBase58(w.anchorBody(w.decision.ID)["signature"].(string))
 	w.chain.Tamper(sig, func(i *anchor.TxInfo) {
@@ -548,22 +549,22 @@ func TestMemoNaRedeSoVale_ComProgramaMemo(t *testing.T) {
 	expect(t, r, verify.Failed, "chain_memo")
 }
 
-func TestRedeDevolveTransacaoVaziaNaoCausaPanico(t *testing.T) {
+func TestNetworkReturningAnEmptyTransactionDoesNotPanic(t *testing.T) {
 	w := newWorld(t, opts{})
 	sig := solana.MustSignatureFromBase58(w.anchorBody(w.decision.ID)["signature"].(string))
 	w.chain.Tamper(sig, func(i *anchor.TxInfo) { i.Tx = nil })
 	expect(t, w.verify(w.decision.ID, w.online()), verify.Failed, "chain_tx_succeeded")
 }
 
-// ---------- lacunas achadas por mutacao ----------
+// ---------- gaps found by mutation ----------
 
-// Cada campo da ancora e conferido sozinho: o registro de ancora re-selado com
-// UM so campo divergente tem que reprovar.
-func TestAncoraComUmCampoDivergente(t *testing.T) {
+// Each anchor field is checked on its own: the anchor record re-sealed with
+// ONE divergent field must fail.
+func TestAnchorWithOneDivergentField(t *testing.T) {
 	cases := map[string]func(b map[string]any){
 		"anchored_hash": func(b map[string]any) { b["anchored_hash"] = strings.Repeat("0", 64) },
-		"anchored_id":   func(b map[string]any) { b["anchored_id"] = "dec_outro" },
-		"memo":          func(b map[string]any) { b["memo"] = "scb1:" + strings.Repeat("0", 64) + ":dec_agente-a_req-00000001" },
+		"anchored_id":   func(b map[string]any) { b["anchored_id"] = "dec_other" },
+		"memo":          func(b map[string]any) { b["memo"] = "scb1:" + strings.Repeat("0", 64) + ":dec_agent-a_req-00000001" },
 	}
 	for name, mut := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -574,9 +575,10 @@ func TestAncoraComUmCampoDivergente(t *testing.T) {
 	}
 }
 
-// A rede devolve uma transacao VALIDA, do gateway, com o memo certo, mas que
-// nao e a de assinatura citada: so a conferencia da assinatura citada pega.
-func TestRedeDevolveOutraTransacaoValida(t *testing.T) {
+// The network returns a VALID transaction, from the gateway, with the right
+// memo, but which is not the one with the cited signature: only the check of
+// the cited signature catches it.
+func TestNetworkReturnsAnotherValidTransaction(t *testing.T) {
 	w := newWorld(t, opts{})
 	sig := solana.MustSignatureFromBase58(w.anchorBody(w.decision.ID)["signature"].(string))
 	text, err := anchor.MemoText(w.decision.Hash, w.decision.ID)
@@ -597,11 +599,11 @@ func TestRedeDevolveOutraTransacaoValida(t *testing.T) {
 	r := w.verify(w.decision.ID, w.online())
 	expect(t, r, verify.Failed, "chain_signature_valid")
 	if status(r, "chain_memo") != verify.OK || status(r, "chain_signer") != verify.OK {
-		t.Errorf("a transacao substituta e valida; so a assinatura citada nao bate%s", dump(r))
+		t.Errorf("the substitute transaction is valid; only the cited signature does not match%s", dump(r))
 	}
 }
 
-func TestInstanteDaFonteAdulterado(t *testing.T) {
+func TestTamperedSourceTime(t *testing.T) {
 	w := newWorld(t, opts{})
 	w.rewrite(w.decision.ID, func(b map[string]any) {
 		b["valuation"].(map[string]any)["source_time"] = "2026-12-08T11:00:00.000Z"
@@ -609,11 +611,11 @@ func TestInstanteDaFonteAdulterado(t *testing.T) {
 	expect(t, w.verify(w.decision.ID, w.offline()), verify.Failed, "quote_matches_raw")
 }
 
-func TestEstruturaDoVeredito(t *testing.T) {
+func TestVerdictStructure(t *testing.T) {
 	approve := map[string]func(b map[string]any){
-		"APPROVE com motivo de recusa": func(b map[string]any) { b["reasons"] = []any{"LIMIT_DAILY_EXCEEDED"} },
-		"APPROVE sem validade":         func(b map[string]any) { delete(b, "expires_at") },
-		"APPROVE sem valoracao":        func(b map[string]any) { delete(b, "valuation") },
+		"APPROVE with a refusal reason": func(b map[string]any) { b["reasons"] = []any{"LIMIT_DAILY_EXCEEDED"} },
+		"APPROVE without a validity":    func(b map[string]any) { delete(b, "expires_at") },
+		"APPROVE without a valuation":   func(b map[string]any) { delete(b, "valuation") },
 	}
 	for name, mut := range approve {
 		t.Run(name, func(t *testing.T) {
@@ -623,10 +625,10 @@ func TestEstruturaDoVeredito(t *testing.T) {
 		})
 	}
 	block := map[string]func(b map[string]any){
-		"BLOCK sem motivo":   func(b map[string]any) { b["reasons"] = []any{} },
-		"BLOCK com validade": func(b map[string]any) { b["expires_at"] = "2026-12-08T12:02:00.000Z" },
-		"BLOCK vira APPROVE": func(b map[string]any) { b["verdict"] = "APPROVE" },
-		"veredito inventado": func(b map[string]any) { b["verdict"] = "TALVEZ" },
+		"BLOCK without a reason": func(b map[string]any) { b["reasons"] = []any{} },
+		"BLOCK with a validity":  func(b map[string]any) { b["expires_at"] = "2026-12-08T12:02:00.000Z" },
+		"BLOCK becomes APPROVE":  func(b map[string]any) { b["verdict"] = "APPROVE" },
+		"invented verdict":       func(b map[string]any) { b["verdict"] = "MAYBE" },
 	}
 	for name, mut := range block {
 		t.Run(name, func(t *testing.T) {
@@ -637,17 +639,17 @@ func TestEstruturaDoVeredito(t *testing.T) {
 	}
 }
 
-// Hash de politica vazio nunca pode "casar" com um policy_change tambem vazio.
-func TestPoliticaSemHashNaoCasaComPoliticaSemHash(t *testing.T) {
+// An empty policy hash can never "match" an equally empty policy_change.
+func TestPolicyWithoutHashDoesNotMatchPolicyWithoutHash(t *testing.T) {
 	w := newWorld(t, opts{})
 	w.rewrite(w.decision.ID, func(b map[string]any) { b["policy"].(map[string]any)["hash"] = "" })
 	w.rewrite(w.polID, func(b map[string]any) { b["policy"].(map[string]any)["hash"] = "" })
 	expect(t, w.verify(w.decision.ID, w.offline()), verify.Failed, "policy_registered")
 }
 
-// ---------- agregacao ----------
+// ---------- aggregation ----------
 
-func TestVeredictoAgrega(t *testing.T) {
+func TestVerdictAggregates(t *testing.T) {
 	mk := func(sts ...verify.Status) verify.Report {
 		var r verify.Report
 		for _, s := range sts {
@@ -668,7 +670,7 @@ func TestVeredictoAgrega(t *testing.T) {
 	}
 	for i, c := range cases {
 		if got := c.r.Verdict(); got != c.want {
-			t.Errorf("caso %d: %s, esperado %s", i, got, c.want)
+			t.Errorf("case %d: %s, expected %s", i, got, c.want)
 		}
 	}
 }

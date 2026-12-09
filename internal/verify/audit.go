@@ -11,8 +11,8 @@ import (
 	"circuitbreaker/internal/store"
 )
 
-// Codigos de motivo que a politica grava (espelham o pacote policy, copiados
-// aqui para o verify nao depender do motor que ele esta conferindo).
+// Reason codes the policy stores (they mirror the policy package, copied here
+// so verify does not depend on the engine it is checking).
 const (
 	reasonAuditUnavailable = "AUDIT_UNAVAILABLE"
 	reasonPriceDivergence  = "PRICE_DIVERGENCE"
@@ -27,10 +27,10 @@ func asInt64(v any) (int64, bool) {
 	return i, err == nil
 }
 
-// registeredAuditTolerance procura, entre as politicas registradas, a que tem o
-// hash da decisao e devolve a tolerancia de auditoria dela. known=false quando
-// a politica nao exige auditoria (ou nao esta registrada: isso a checagem
-// policy_registered ja reprova).
+// registeredAuditTolerance looks, among the registered policies, for the one
+// with the decision hash and returns its audit tolerance. known=false when the
+// policy does not require an audit (or is not registered: the policy_registered
+// check already fails that).
 func registeredAuditTolerance(ctx context.Context, st Store, policyHash string) (tol int64, known bool, err error) {
 	recs, err := st.ListEvidenceByTypeSince(ctx, "policy_change", time.Time{})
 	if err != nil {
@@ -48,17 +48,17 @@ func registeredAuditTolerance(ctx context.Context, st Store, policyHash string) 
 	return 0, false, nil
 }
 
-// checkAudit confere a auditoria por segunda fonte (T6.1) de uma decisao:
-//   - a tolerancia da decisao e a da politica registrada (nao a que o registro diz);
-//   - a segunda cotacao sai do corpo bruto guardado;
-//   - a divergencia e recalculada dos dois precos e o status bate com ela;
-//   - APPROVE so existe com auditoria OK quando a politica a exige.
+// checkAudit checks the second-source audit (T6.1) of a decision:
+//   - the decision tolerance is the registered policy one (not what the record says);
+//   - the second quote comes from the stored raw body;
+//   - the divergence is recomputed from the two prices and the status matches it;
+//   - APPROVE only exists with an OK audit when the policy requires it.
 func (r *run) checkAudit(ctx context.Context, st Store, rec *evidence.Record) {
 	b := rec.Body
 	verdict := str(b["verdict"])
 	tol, tolKnown, err := registeredAuditTolerance(ctx, st, str(m(b["policy"])["hash"]))
 	if err != nil {
-		r.add("audit_policy", Missing, "falha ao listar politicas: %v", err)
+		r.add("audit_policy", Missing, "failed to list policies: %v", err)
 		return
 	}
 	au := m(b["audit"])
@@ -72,85 +72,85 @@ func (r *run) checkAudit(ctx context.Context, st Store, rec *evidence.Record) {
 	if au == nil {
 		switch {
 		case !tolKnown:
-			r.add("audit_policy", NA, "politica sem auditoria por segunda fonte")
+			r.add("audit_policy", NA, "policy without a second-source audit")
 		case verdict == "APPROVE":
-			r.add("audit_policy", Fail, "a politica exige auditoria e esta APPROVE nao a traz")
+			r.add("audit_policy", Fail, "the policy requires an audit and this APPROVE does not carry it")
 		default:
-			r.add("audit_policy", NA, "BLOCK sem auditoria (o preco principal nao chegou a ser conferido)")
+			r.add("audit_policy", NA, "BLOCK without an audit (the primary price was never checked)")
 		}
 		return
 	}
 	if !tolKnown {
-		r.add("audit_policy", Fail, "a decisao traz auditoria, mas a politica registrada nao a exige")
+		r.add("audit_policy", Fail, "the decision carries an audit, but the registered policy does not require it")
 		return
 	}
 	got, ok := asInt64(au["tolerance_bps"])
 	if !ok || got != tol {
-		r.add("audit_policy", Fail, "tolerancia gravada %v bps, a da politica registrada e %d bps", au["tolerance_bps"], tol)
+		r.add("audit_policy", Fail, "recorded tolerance %v bps, the registered policy one is %d bps", au["tolerance_bps"], tol)
 		return
 	}
-	r.add("audit_policy", OK, "tolerancia de %d bps igual a da politica registrada", tol)
+	r.add("audit_policy", OK, "tolerance of %d bps equals the registered policy one", tol)
 
 	status := str(au["status"])
 	switch status {
 	case "UNAVAILABLE":
 		if verdict != "BLOCK" || !reasons[reasonAuditUnavailable] {
-			r.add("audit_consistent", Fail, "auditoria indisponivel sem BLOCK por %s", reasonAuditUnavailable)
+			r.add("audit_consistent", Fail, "unavailable audit without a BLOCK for %s", reasonAuditUnavailable)
 			return
 		}
-		r.add("audit_consistent", OK, "auditoria indisponivel e a decisao foi BLOCK")
+		r.add("audit_consistent", OK, "audit unavailable and the decision was BLOCK")
 		return
 	case "OK", "DIVERGENT":
 	default:
-		r.add("audit_consistent", Fail, "estado de auditoria desconhecido %q", status)
+		r.add("audit_consistent", Fail, "unknown audit state %q", status)
 		return
 	}
 	if verdict == "APPROVE" && status != "OK" {
-		r.add("audit_consistent", Fail, "APPROVE com auditoria %s", status)
+		r.add("audit_consistent", Fail, "APPROVE with audit %s", status)
 		return
 	}
 	if status == "DIVERGENT" && (verdict != "BLOCK" || !reasons[reasonPriceDivergence]) {
-		r.add("audit_consistent", Fail, "divergencia sem BLOCK por %s", reasonPriceDivergence)
+		r.add("audit_consistent", Fail, "divergence without a BLOCK for %s", reasonPriceDivergence)
 		return
 	}
-	r.add("audit_consistent", OK, "auditoria %s coerente com o veredito %s", status, verdict)
+	r.add("audit_consistent", OK, "audit %s consistent with the verdict %s", status, verdict)
 
 	callID := str(au["second_call_id"])
 	call, err := st.GetCall(ctx, callID)
 	switch {
 	case callID == "":
-		r.add("audit_raw", Fail, "auditoria sem a chamada da segunda fonte")
+		r.add("audit_raw", Fail, "audit without the second-source call")
 		return
 	case errors.Is(err, store.ErrNotFound):
-		r.add("audit_raw", Fail, "a auditoria aponta para a chamada %s, que nao esta guardada", callID)
+		r.add("audit_raw", Fail, "the audit points to call %s, which is not stored", callID)
 		return
 	case err != nil:
-		r.add("audit_raw", Fail, "corpo bruto da chamada %s nao confere com o hash guardado: %v", callID, err)
+		r.add("audit_raw", Fail, "raw body of call %s does not match the stored hash: %v", callID, err)
 		return
 	}
-	r.add("audit_raw", OK, "chamada %s: HTTP %d, %d bytes, sha256 %.12s", call.ID, call.Status, len(call.Body), call.BodySHA256)
+	r.add("audit_raw", OK, "call %s: HTTP %d, %d bytes, sha256 %.12s", call.ID, call.Status, len(call.Body), call.BodySHA256)
 
 	mint := str(m(b["asset"])["mainnet_mint"])
 	second, err := market.ParseOnchain(call, mint)
 	if err != nil {
-		r.add("audit_matches_raw", Fail, "o corpo bruto nao produz o segundo preco registrado: %v", err)
+		r.add("audit_matches_raw", Fail, "the raw body does not produce the recorded second price: %v", err)
 		return
 	}
 	if second.PriceUSD != str(au["second_price_usd"]) || str(au["second_source"]) != market.SourceOnchain {
-		r.add("audit_matches_raw", Fail, "segundo preco registrado %q (fonte %q), mas o corpo bruto diz %q (%s)",
+		r.add("audit_matches_raw", Fail, "recorded second price %q (source %q), but the raw body says %q (%s)",
 			str(au["second_price_usd"]), str(au["second_source"]), second.PriceUSD, market.SourceOnchain)
 		return
 	}
-	r.add("audit_matches_raw", OK, "segundo preco %s USD confere com o corpo bruto", second.PriceUSD)
+	r.add("audit_matches_raw", OK, "second price %s USD matches the raw body", second.PriceUSD)
 
 	primary := str(m(b["valuation"])["price_usd"])
 	div, err := market.DivergenceBps(primary, second.PriceUSD)
 	if err != nil {
-		r.add("audit_recomputed", Fail, "nao foi possivel recalcular a divergencia: %v", err)
+		r.add("audit_recomputed", Fail, "could not recompute the divergence: %v", err)
 		return
 	}
 	if got := market.FormatBps(div); got != str(au["divergence_bps"]) {
-		r.add("audit_recomputed", Fail, "divergencia registrada %s bps, recalculada %s bps", str(au["divergence_bps"]), got)
+		r.add("audit_recomputed", Fail, "recorded divergence %s bps, recomputed %s bps", str(au["divergence_bps"]), got)
 		return
 	}
 	wantStatus := "OK"
@@ -158,9 +158,9 @@ func (r *run) checkAudit(ctx context.Context, st Store, rec *evidence.Record) {
 		wantStatus = "DIVERGENT"
 	}
 	if wantStatus != status {
-		r.add("audit_recomputed", Fail, "divergencia de %s bps com tolerancia de %d bps indica o estado %s, o registro diz %s",
+		r.add("audit_recomputed", Fail, "divergence of %s bps with tolerance of %d bps indicates state %s, the record says %s",
 			market.FormatBps(div), tol, wantStatus, status)
 		return
 	}
-	r.add("audit_recomputed", OK, "%s USD x %s USD = %s bps, tolerancia %d bps: %s", primary, second.PriceUSD, market.FormatBps(div), tol, status)
+	r.add("audit_recomputed", OK, "%s USD x %s USD = %s bps, tolerance %d bps: %s", primary, second.PriceUSD, market.FormatBps(div), tol, status)
 }
