@@ -94,5 +94,6 @@ func cmdBreaker(ctx context.Context, args []string, getenv func(string) string, 
 		fmt.Fprintln(out)
 	}
 	fmt.Fprintf(out, "%d change(s) of state\n", len(steps))
+	fmt.Fprintln(out, "Data by CoinGecko API")
 	return exitOK
 }

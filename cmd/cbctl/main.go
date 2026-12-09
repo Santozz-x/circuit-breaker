@@ -157,6 +157,25 @@ func cmdAnchor(ctx context.Context, getenv func(string) string, out, errw io.Wri
 	return exitOK
 }
 
+// printLinks shows where each transaction of the record can be seen. The
+// signature is accepted only if it parses, so the database cannot put
+// arbitrary text in the link.
+func printLinks(ctx context.Context, st *store.Store, id string, out io.Writer) {
+	link := func(label, recordID string) {
+		rec, err := st.GetEvidence(ctx, recordID)
+		if err != nil {
+			return
+		}
+		s, _ := rec.Body["signature"].(string)
+		if sig, err := solana.SignatureFromBase58(s); err == nil {
+			fmt.Fprintf(out, "%s: https://explorer.solana.com/tx/%s?cluster=devnet\n", label, sig)
+		}
+	}
+	link("anchor", anchor.AnchorID(id))
+	link("transfer", anchor.ExecutionID(id))
+	link("transfer", id) // when the record itself is an execution
+}
+
 func cmdVerify(ctx context.Context, args []string, getenv func(string) string, out, errw io.Writer) int {
 	offline := false
 	var id string
@@ -210,11 +229,13 @@ func cmdVerify(ctx context.Context, args []string, getenv func(string) string, o
 	for _, c := range rep.Checks {
 		fmt.Fprintf(out, "[%-7s] %s: %s\n", c.Status, c.Name, c.Detail)
 	}
+	printLinks(vctx, st, id, out)
 	v := rep.Verdict()
 	fmt.Fprintf(out, "\nverdict: %s\n", v)
 	if v == verify.VerifiedOffline {
 		fmt.Fprintln(out, "warning: offline mode does not query the network; a record and an anchor forged together only fail online")
 	}
+	fmt.Fprintln(out, "Data by CoinGecko API")
 	switch v {
 	case verify.Verified, verify.VerifiedOffline:
 		return exitOK

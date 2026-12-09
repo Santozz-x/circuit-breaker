@@ -1,3 +1,0 @@
-REPLAY: respostas reais da Coingecko capturadas em 2026-12-08 (SOL e USDC, mainnet).
-Nao sao ao vivo. Usadas so para testar o parse. Sem chave nem dado pessoal.
-Capturadas com curl simples; o corpo e exatamente o que a API devolveu.

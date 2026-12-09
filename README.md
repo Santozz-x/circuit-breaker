@@ -6,6 +6,12 @@ Execution happens on **devnet**; USD valuation uses **mainnet** data (Coingecko 
 
 > Status: Long Tail hackathon (AI Agents track), in development. What exists today: evidence, Coingecko client, assets, policy, gateway API, Memo anchor on devnet, `cbctl verify` and the deterministic second-source price auditor and the LLM analyst gate (validator, tighten-only engine step, `verify` checks, Gemini adapter; see `docs/ANALYST.md`), the executor, a separate process that sends an anchored approval on devnet at most once (`docs/EXECUTOR.md`), and the per-asset circuit breaker (`docs/BREAKER.md`). **Not built yet**: the client agent in a loop.
 
+## Demo
+
+```bash
+./scripts/demo.sh all   # six scenarios, one command each; see docs/DEMO.md
+```
+
 ## Run
 
 Requirements: Go 1.26+, a Coingecko API key (the hackathon Analyst key or your own).
