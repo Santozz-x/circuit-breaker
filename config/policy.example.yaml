@@ -26,12 +26,11 @@ authorization:
 
 # Second-source audit (T6.1). Optional: without this block the policy does not
 # require a second check. With it, the gateway compares the /simple price with
-# the onchain price of the same mint: above the tolerance (in basis points,
-# 100 = 1%) it blocks with PRICE_DIVERGENCE; a second source that is down blocks
-# with AUDIT_UNAVAILABLE. Measured on SOL (docs/COINGECKO.md): 20 to 28 bps in
-# 15 samples on 2026-12-09 and 86 to 105 bps on 2026-12-08. 150 lets through
-# what we measured and still catches a tampered or frozen quote. Revisit it
-# with new data.
+# a second source: above the tolerance (in basis points, 100 = 1%) it blocks
+# with PRICE_DIVERGENCE; a second source that is down blocks with
+# AUDIT_UNAVAILABLE. Measured on SOL against the pool below (docs/POLICY.md):
+# 0.5 to 35.5 bps in 24 samples on 2026-12-09. 150 lets through what we
+# measured and still catches a tampered quote. Revisit it with new data.
 audit:
   max_divergence_bps: 150
   # Second source: the price of this pool. The aggregated onchain price of the
