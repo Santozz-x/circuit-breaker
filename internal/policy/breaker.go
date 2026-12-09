@@ -1,12 +1,10 @@
 package policy
 
 import (
-	"fmt"
 	"math/big"
 	"strings"
 
 	"circuitbreaker/internal/breaker"
-	"circuitbreaker/internal/market"
 )
 
 // Breaker reason codes (stable).
@@ -55,15 +53,8 @@ func (p *Policy) validateBreaker() error {
 		return err
 	}
 	// Every asset needs its pool: an asset without one would be an asset without breaker.
-	for _, a := range p.Assets {
-		if !market.ValidPubkey(r.Pools[a]) {
-			return fmt.Errorf("breaker.pools: asset %s needs the address of its pool", a)
-		}
-	}
-	for a := range r.Pools {
-		if !p.assetSet[a] {
-			return fmt.Errorf("breaker.pools: %s is not a policy asset", a)
-		}
+	if err := p.checkPools("breaker.pools", r.Pools); err != nil {
+		return err
 	}
 	p.rules = &r
 	return nil

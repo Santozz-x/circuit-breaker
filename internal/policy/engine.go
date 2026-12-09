@@ -290,6 +290,9 @@ func (p *Policy) evaluateAudit(d *Decision, add func(code, format string, a ...a
 	case au.Second.Source == in.Quote.Source:
 		unavailable("second source is not independent of the primary one (%s)", au.Second.Source)
 		return
+	case p.Audit.Pools[in.Intent.Symbol] != "" && (au.Second.Source != market.SourcePool || au.Second.Pool != p.Audit.Pools[in.Intent.Symbol]):
+		unavailable("second source is not the pinned pool of the asset")
+		return
 	}
 	div, err := market.DivergenceBps(in.Quote.PriceUSD, au.Second.PriceUSD)
 	if err != nil {

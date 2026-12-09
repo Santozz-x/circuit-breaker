@@ -23,11 +23,13 @@ type Audit struct {
 // cover the asset or returned something unusable).
 var ErrAudit = errors.New("market: price audit unavailable")
 
-// AuditPrice queries the second source (onchain price of the same mint) and
-// measures the divergence against the primary price. The primary source is
-// /simple; if the primary is already the onchain one, there is no independent
-// second source and the result is an error.
-func AuditPrice(ctx context.Context, g Getter, a Asset, primary *Quote) *Audit {
+// AuditPrice queries the second source and measures the divergence against the
+// primary price. The second source is the price of the given pool; without a
+// pool, the aggregated onchain price of the mint (which was measured to freeze
+// for many minutes, see docs/COINGECKO.md). The primary source is /simple; if
+// the primary is already an onchain one, there is no independent second source
+// and the result is an error.
+func AuditPrice(ctx context.Context, g Getter, a Asset, primary *Quote, pool string) *Audit {
 	au := &Audit{}
 	if primary == nil {
 		au.Err = fmt.Errorf("%w: no primary price", ErrAudit)
@@ -37,7 +39,13 @@ func AuditPrice(ctx context.Context, g Getter, a Asset, primary *Quote) *Audit {
 		au.Err = fmt.Errorf("%w: the primary price must come from /simple", ErrAudit)
 		return au
 	}
-	second, err := OnchainPrice(ctx, g, a)
+	var second *Quote
+	var err error
+	if pool != "" {
+		second, err = PoolPrice(ctx, g, a, pool)
+	} else {
+		second, err = OnchainPrice(ctx, g, a)
+	}
 	if err != nil {
 		au.Err = fmt.Errorf("%w: %w", ErrAudit, err)
 		return au

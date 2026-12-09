@@ -88,6 +88,28 @@ type Authorization struct {
 // and the second source price, in basis points (100 bps = 1%).
 type AuditRules struct {
 	MaxDivergenceBps int `yaml:"max_divergence_bps"`
+	// Pools pins, per asset, the pool whose price is the second source.
+	// Absent: the aggregated onchain price of the mint.
+	Pools map[string]string `yaml:"pools"`
+}
+
+// AuditPools returns a copy of the pinned pools of the audit (may be empty).
+func (p *Policy) AuditPools() map[string]string {
+	out := map[string]string{}
+	if p.AuditEnabled() {
+		for k, v := range p.Audit.Pools {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+func (p *Policy) poolsAsAny() map[string]any {
+	out := map[string]any{}
+	for k, v := range p.Audit.Pools {
+		out[k] = v
+	}
+	return out
 }
 
 // AnalystRules turns the LLM review on. It can only tighten a decision.
@@ -245,6 +267,11 @@ func (p *Policy) validate() error {
 			return errors.New("audit.max_divergence_bps outside 1..10000")
 		}
 		p.auditTol = big.NewRat(int64(p.Audit.MaxDivergenceBps), 1)
+		if p.Audit.Pools != nil {
+			if err := p.checkPools("audit.pools", p.Audit.Pools); err != nil {
+				return err
+			}
+		}
 	}
 	p.analystReq = p.Analyst != nil && p.Analyst.Required
 	if err := p.validateBreaker(); err != nil {
@@ -256,6 +283,21 @@ func (p *Policy) validate() error {
 	}
 	p.validity = time.Duration(p.Authorization.ValiditySeconds) * time.Second
 	return p.seal()
+}
+
+// checkPools requires exactly one pool address for each policy asset.
+func (p *Policy) checkPools(field string, pools map[string]string) error {
+	for _, a := range p.Assets {
+		if !market.ValidPubkey(pools[a]) {
+			return fmt.Errorf("%s: asset %s needs the address of its pool", field, a)
+		}
+	}
+	for a := range pools {
+		if !p.assetSet[a] {
+			return fmt.Errorf("%s: %s is not a policy asset", field, a)
+		}
+	}
+	return nil
 }
 
 func parseUSD(field, s string) (*big.Rat, error) {
@@ -302,7 +344,11 @@ func (p *Policy) seal() error {
 	// Only enters the content when enabled: policies without audit keep the hash
 	// that was already registered.
 	if p.auditTol != nil {
-		content["audit"] = map[string]any{"max_divergence_bps": int64(p.Audit.MaxDivergenceBps)}
+		au := map[string]any{"max_divergence_bps": int64(p.Audit.MaxDivergenceBps)}
+		if len(p.Audit.Pools) > 0 {
+			au["pools"] = p.poolsAsAny()
+		}
+		content["audit"] = au
 	}
 	// Same rule for the analyst: policies without it keep their hash.
 	if p.analystReq {

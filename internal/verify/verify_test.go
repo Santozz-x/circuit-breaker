@@ -157,7 +157,7 @@ func newWorld(t *testing.T, o opts) *world {
 			if err := w.st.RecordCall(ctx, w.call2); err != nil {
 				t.Fatal(err)
 			}
-			in.Audit = market.AuditPrice(ctx, replayGetter{&w.call2}, in.Asset, in.Quote)
+			in.Audit = market.AuditPrice(ctx, replayGetter{&w.call2}, in.Asset, in.Quote, "")
 		}
 	}
 	if o.analyst && !o.block {

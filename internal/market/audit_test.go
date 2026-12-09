@@ -98,7 +98,7 @@ func TestAuditPriceMeasuresDivergence(t *testing.T) {
 		r.ID = "cg_second"
 		return r, nil
 	})
-	au := AuditPrice(context.Background(), g, solAsset(), simpleQuote("100"))
+	au := AuditPrice(context.Background(), g, solAsset(), simpleQuote("100"), "")
 	if au.Err != nil || au.Second == nil || au.DivergenceBps == nil {
 		t.Fatalf("audit failed: %+v", au)
 	}
@@ -147,7 +147,7 @@ func TestAuditPriceFailureAlwaysBecomesAnError(t *testing.T) {
 		}), simpleQuote("0"), ErrAudit},
 	}
 	for name, c := range cases {
-		au := AuditPrice(context.Background(), c.g, solAsset(), c.primary)
+		au := AuditPrice(context.Background(), c.g, solAsset(), c.primary, "")
 		if au == nil || au.Err == nil {
 			t.Errorf("%s: should be an error: %+v", name, au)
 			continue

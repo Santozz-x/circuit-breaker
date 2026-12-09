@@ -34,6 +34,10 @@ authorization:
 # with new data.
 audit:
   max_divergence_bps: 150
+  # Second source: the price of this pool. The aggregated onchain price of the
+  # token was seen frozen for 16 minutes (docs/COINGECKO.md).
+  pools:
+    SOL: Czfq3xZZDmsdGdUyrNLtRhGc47cXcZtLG4crryfu44zE # SOL/USDC, Orca
 
 # LLM analyst (T6.2). Optional: without this block no model is involved. With
 # it, a decision every other rule approved is shown (as normalized facts, never
