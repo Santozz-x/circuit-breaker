@@ -9,7 +9,8 @@ Execution happens on **devnet**; USD valuation uses **mainnet** data (Coingecko 
 ## Demo
 
 ```bash
-./scripts/demo.sh all   # six scenarios, one command each; see docs/DEMO.md
+./scripts/demo.sh all     # six scenarios, one command each; see docs/DEMO.md
+./scripts/demo.sh agent   # an LLM client agent against the gateway; see docs/AGENT.md
 ```
 
 ## Run

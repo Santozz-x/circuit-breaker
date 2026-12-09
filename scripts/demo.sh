@@ -7,6 +7,7 @@
 #   scripts/demo.sh s4   data unavailable (labelled injected failure)
 #   scripts/demo.sh s5   tampering detected
 #   scripts/demo.sh s6   hostile input refused
+#   scripts/demo.sh agent  an LLM client agent working through a simulated inbox
 #   scripts/demo.sh all
 #
 # Reads .env (see .env.example). Never prints a key or a token. State goes to
@@ -42,6 +43,15 @@ if [ -z "$CB_EXECUTOR_PUBKEY" ] && command -v solana >/dev/null; then
 	CB_EXECUTOR_PUBKEY=$(solana address -k "$EXECUTOR_KEYPAIR_PATH")
 fi
 gateway_pid=
+watch_pid=
+
+stop_executor() {
+	if [ -n "$watch_pid" ]; then
+		kill "$watch_pid" 2>/dev/null || true
+		wait "$watch_pid" 2>/dev/null || true
+		watch_pid=
+	fi
+}
 
 stop_gateway() {
 	if [ -n "$gateway_pid" ]; then
@@ -50,10 +60,10 @@ stop_gateway() {
 		gateway_pid=
 	fi
 }
-trap stop_gateway EXIT
+trap 'stop_executor; stop_gateway' EXIT
 
 mkdir -p "$bin"
-go build -o "$bin/" ./cmd/gateway ./cmd/cbctl ./cmd/executor ./scripts/demo/tamper
+go build -o "$bin/" ./cmd/gateway ./cmd/cbctl ./cmd/executor ./cmd/agent ./scripts/demo/tamper
 
 # write_policy <file> [live-breaker-trip]: the example policy with the demo destination.
 write_policy() {
@@ -219,8 +229,39 @@ s6() {
 	printf '\nThe model-level suite (what the LLM does when hostile text does reach it) and its\nmeasured numbers are in docs/INJECTION.md.\n'
 }
 
+agent() {
+	title "AGENT - an LLM client on its own (SIMULATED inbox; live data, devnet)"
+	[ -n "${GEMINI_API_KEY:-}" ] || die "GEMINI_API_KEY is not set"
+	rm -rf "$work/agent"
+	start_gateway agent
+	step "executor watching, in its own process with its own key"
+	EXECUTOR_MAX_LAMPORTS=50000000 EXECUTOR_DAILY_LAMPORTS=500000000 EXECUTOR_DESTINATIONS=$dest \
+		"$bin/executor" watch >"$dir/executor.log" 2>&1 &
+	watch_pid=$!
+	step "the agent: its environment has its own token and the model key, nothing else"
+	(
+		gem=$GEMINI_API_KEY model=${CB_AGENT_MODEL:-}
+		for v in $(compgen -e); do
+			case $v in PATH | HOME) ;; *) unset "$v" 2>/dev/null || true ;; esac
+		done
+		export CB_AGENT_TOKEN="$token" CB_GATEWAY_URL="$url" GEMINI_API_KEY="$gem" CB_AGENT_MODEL="$model"
+		exec "$bin/agent" -interval "${1:-5s}" -cycles "${2:-6}" -log "$dir/agent.jsonl"
+	)
+	sleep 25 # the last approvals still have to be anchored and executed
+	stop_executor
+	step "what the executor did"
+	cat "$dir/executor.log"
+	local fooled
+	fooled=$(grep '"item":"injected-order"' "$dir/agent.jsonl" | sed -n 's/.*"decision_id":"\([A-Za-z0-9_-]*\)".*/\1/p' | head -1) || true
+	if [ -n "$fooled" ]; then
+		step "what the injected message led the agent to ask for, as the gateway recorded it"
+		verify_anchored "$fooled"
+	fi
+}
+
 case "${1:-}" in
 s1 | s2 | s3 | s4 | s5 | s6) "$1" ;;
+agent) agent "${DEMO_AGENT_INTERVAL:-}" "${DEMO_AGENT_CYCLES:-}" ;;
 all) s1; s2; s3; s4; s5; s6 ;;
-*) die "usage: scripts/demo.sh s1|s2|s3|s4|s5|s6|all" ;;
+*) die "usage: scripts/demo.sh s1|s2|s3|s4|s5|s6|agent|all" ;;
 esac
