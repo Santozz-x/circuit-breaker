@@ -49,9 +49,13 @@ type Policy struct {
 	// Audit is optional: absent = no second-source check. When present, the
 	// price only counts if the second source agrees (T6.1).
 	Audit *AuditRules `yaml:"audit"`
+	// Analyst is optional: absent = no LLM review. When required, a decision is
+	// only APPROVE if the analyst reviewed it and raised no objection (T6.2).
+	Analyst *AnalystRules `yaml:"analyst"`
 
 	perOp, daily *big.Rat
 	auditTol     *big.Rat
+	analystReq   bool
 	assetSet     map[string]bool
 	destSet      map[string]bool
 	fresh        market.Freshness
@@ -81,6 +85,14 @@ type Authorization struct {
 type AuditRules struct {
 	MaxDivergenceBps int `yaml:"max_divergence_bps"`
 }
+
+// AnalystRules turns the LLM review on. It can only tighten a decision.
+type AnalystRules struct {
+	Required bool `yaml:"required"`
+}
+
+// AnalystRequired says whether the policy requires the analyst review.
+func (p *Policy) AnalystRequired() bool { return p != nil && p.analystReq }
 
 // AuditEnabled says whether the policy requires the second-source check.
 func (p *Policy) AuditEnabled() bool { return p != nil && p.auditTol != nil }
@@ -229,6 +241,7 @@ func (p *Policy) validate() error {
 		}
 		p.auditTol = big.NewRat(int64(p.Audit.MaxDivergenceBps), 1)
 	}
+	p.analystReq = p.Analyst != nil && p.Analyst.Required
 	p.fresh = market.Freshness{
 		MaxAge:        time.Duration(p.Data.MaxAgeSeconds) * time.Second,
 		MaxFutureSkew: time.Duration(p.Data.MaxFutureSkewSeconds) * time.Second,
@@ -282,6 +295,10 @@ func (p *Policy) seal() error {
 	// that was already registered.
 	if p.auditTol != nil {
 		content["audit"] = map[string]any{"max_divergence_bps": int64(p.Audit.MaxDivergenceBps)}
+	}
+	// Same rule for the analyst: policies without it keep their hash.
+	if p.analystReq {
+		content["analyst"] = map[string]any{"required": true}
 	}
 	canon, err := evidence.Canonical(content)
 	if err != nil {

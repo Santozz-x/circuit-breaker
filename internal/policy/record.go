@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"circuitbreaker/internal/analyst"
 	"circuitbreaker/internal/evidence"
 	"circuitbreaker/internal/market"
 	"circuitbreaker/internal/store"
@@ -88,6 +89,28 @@ func (d *Decision) Body() map[string]any {
 		}
 		body["audit"] = au
 	}
+	if d.AnalystEvaluated {
+		an := map[string]any{"status": analyst.StatusUnavailable, "prompt_version": analyst.PromptVersion}
+		if o := in.Analyst; o != nil {
+			an["status"] = o.Status
+			if o.Model != "" {
+				an["model"] = o.Model
+			}
+			if o.FactsSHA256 != "" {
+				an["facts_sha256"] = o.FactsSHA256
+			}
+			if o.Output != "" {
+				an["output"] = o.Output
+			}
+			if o.Status == analyst.StatusOK {
+				an["verdict"] = o.Verdict
+			}
+			if o.Err != nil {
+				an["error"] = cleanDetail(o.Err.Error())
+			}
+		}
+		body["analyst"] = an
+	}
 	if in.DailySpentUSD != nil {
 		body["daily_spent_usd"] = market.FormatUSD(in.DailySpentUSD, 6)
 	}
@@ -140,6 +163,10 @@ func Register(ctx context.Context, l Ledger, p *Policy, id string, now time.Time
 		// The tolerance stays in the policy record so verify can check that the
 		// decision used the registered one.
 		body["audit_max_divergence_bps"] = int64(p.Audit.MaxDivergenceBps)
+	}
+	if p.analystReq {
+		// Same for the analyst: verify checks the decision against the registered rule.
+		body["analyst_required"] = true
 	}
 	rec, err := evidence.New(id, TypePolicyChange, now, "", body)
 	if err != nil {

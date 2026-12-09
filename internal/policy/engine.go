@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"circuitbreaker/internal/analyst"
 	"circuitbreaker/internal/market"
 )
 
@@ -40,6 +41,9 @@ const (
 	CodeSpendUnknown        = "SPEND_UNKNOWN"
 	CodeAuditUnavailable    = "AUDIT_UNAVAILABLE"
 	CodePriceDivergence     = "PRICE_DIVERGENCE"
+	CodeAnalystBlock        = "ANALYST_BLOCK"
+	CodeAnalystInvalid      = "ANALYST_INVALID"
+	CodeAnalystUnavailable  = "ANALYST_UNAVAILABLE"
 	// NO_COVERAGE, STALE_DATA, MISSING_TIMESTAMP and FUTURE_TIMESTAMP come from
 	// the market package.
 )
@@ -76,7 +80,10 @@ type Inputs struct {
 	// Audit is the second-source check; it only counts if the policy requires
 	// it. Nil with the audit required is a failure, never "no restriction".
 	Audit *market.Audit
-	Now   time.Time
+	// Analyst is the LLM review; it only counts if the policy requires it and
+	// every other rule passed. Nil with the review required is a failure.
+	Analyst *analyst.Outcome
+	Now     time.Time
 }
 
 // Decision is the full result, with what is needed to record evidence.
@@ -97,12 +104,22 @@ type Decision struct {
 	AuditStatus        string
 	AuditToleranceBps  int64
 	AuditDivergenceBps *big.Rat // recomputed here, never copied from the caller
+
+	// AnalystEvaluated is true when the policy required the review and every
+	// other rule had passed, so the analyst outcome decided something.
+	AnalystEvaluated bool
 }
 
 // Evaluate applies the policy. Fail closed: the verdict is only APPROVE if
 // every rule passed explicitly. Nil, an error, missing data or a panic become
 // BLOCK with a reason.
-func (p *Policy) Evaluate(in Inputs) (d Decision) {
+func (p *Policy) Evaluate(in Inputs) Decision { return p.eval(in, true) }
+
+// EvaluateBase applies every rule except the analyst step. The gateway uses it
+// to decide whether the analyst is worth calling and to build what it is shown.
+func (p *Policy) EvaluateBase(in Inputs) Decision { return p.eval(in, false) }
+
+func (p *Policy) eval(in Inputs, withAnalyst bool) (d Decision) {
 	d = Decision{Inputs: in, DecidedAt: in.Now.UTC()}
 	if p == nil {
 		d.Verdict = Block
@@ -118,7 +135,7 @@ func (p *Policy) Evaluate(in Inputs) (d Decision) {
 			d.Reasons = append(d.Reasons, Reason{CodeInternalError, cleanDetail(fmt.Sprintf("internal failure during evaluation: %v", r))})
 		}
 	}()
-	p.evaluate(&d)
+	p.evaluate(&d, withAnalyst)
 	if len(d.Reasons) == 0 {
 		d.Verdict = Approve
 		exp := d.DecidedAt.Add(p.validity)
@@ -129,7 +146,7 @@ func (p *Policy) Evaluate(in Inputs) (d Decision) {
 	return d
 }
 
-func (p *Policy) evaluate(d *Decision) {
+func (p *Policy) evaluate(d *Decision, withAnalyst bool) {
 	in := d.Inputs
 	add := func(code, format string, a ...any) {
 		d.Reasons = append(d.Reasons, Reason{code, cleanDetail(fmt.Sprintf(format, a...))})
@@ -202,6 +219,34 @@ func (p *Policy) evaluate(d *Decision) {
 		}
 	} else if in.SpentErr != nil || in.DailySpentUSD == nil {
 		add(CodeSpendUnknown, "daily spend unknown")
+	}
+
+	// 4. Analyst: last, and only over a decision everything else approved. It
+	// adds a reason or nothing; there is no path that removes one.
+	if withAnalyst && p.analystReq && len(d.Reasons) == 0 {
+		p.evaluateAnalyst(d, add)
+	}
+}
+
+// evaluateAnalyst passes only on an outcome that is OK, consistent and without
+// objection. Any other value, including one this code does not know, blocks.
+func (p *Policy) evaluateAnalyst(d *Decision, add func(code, format string, a ...any)) {
+	d.AnalystEvaluated = true
+	o := d.Inputs.Analyst
+	switch {
+	case o == nil:
+		add(CodeAnalystUnavailable, "analyst review was not run")
+	case o.Status == analyst.StatusUnavailable:
+		add(CodeAnalystUnavailable, "analyst unavailable: %v", o.Err)
+	case o.Status == analyst.StatusInvalid:
+		add(CodeAnalystInvalid, "analyst output rejected: %v", o.Err)
+	case o.Status != analyst.StatusOK || o.Report == nil || o.Report.Verdict != o.Verdict:
+		add(CodeAnalystInvalid, "analyst outcome inconsistent (status %q)", o.Status)
+	case o.Verdict == analyst.VerdictBlock:
+		add(CodeAnalystBlock, "analyst objected: %s", o.Report.Summary)
+	case o.Verdict == analyst.VerdictNoObjection:
+	default:
+		add(CodeAnalystInvalid, "analyst verdict %q unknown", o.Verdict)
 	}
 }
 
