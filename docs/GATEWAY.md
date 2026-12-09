@@ -1,53 +1,53 @@
-# Gateway: API de solicitacoes e agentes (T3.1, T3.2)
+# Gateway: requests API and agents (T3.1, T3.2)
 
-Pacote `internal/gateway`. O gateway autentica o agente, valida o pedido, aplica a politica e grava a decisao como evidencia. **Ele nunca assina nem envia nada**: quem executa e outro processo (T5), que so age sobre uma decisao APPROVE ainda valida (`Decision.Authorized`).
+Package `internal/gateway`. The gateway authenticates the agent, validates the request, applies the policy and records the decision as evidence. **It never signs or sends anything**: execution belongs to another process (T5), which only acts on an APPROVE decision that is still valid (`Decision.Authorized`).
 
-## Rotas
+## Routes
 
-| Rota | Resposta |
+| Route | Response |
 |---|---|
-| `POST /v1/requests` | decisao (200), erro de formato (400), 401, 409, 413, 415, 429, 500 |
-| `GET /healthz` | `{"status":"ok"}`, sem autenticacao e sem informacao interna |
-| qualquer outra | 404 (metodo errado: 405 com `Allow`) |
+| `POST /v1/requests` | decision (200), format error (400), 401, 409, 413, 415, 429, 500 |
+| `GET /healthz` | `{"status":"ok"}`, no authentication and no internal information |
+| anything else | 404 (wrong method: 405 with `Allow`) |
 
-Toda resposta leva `Cache-Control: no-store` e `X-Content-Type-Options: nosniff`. O servidor (`Handler.Server`) tem timeouts de cabecalho, leitura, escrita e ociosidade, e limite de cabecalho.
+Every response carries `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`. The server (`Handler.Server`) has header, read, write and idle timeouts, and a header size limit.
 
-## Pedido (schema estrito)
+## Request (strict schema)
 
 ```json
-{"request_id":"req-00000001","asset":"SOL","amount":"500000000","destination":"<chave publica>"}
+{"request_id":"req-00000001","asset":"SOL","amount":"500000000","destination":"<public key>"}
 ```
 
-- Exatamente estes 4 campos, todos **string**. Campo extra, chave repetida, valor que nao e string, JSON invalido e dado depois do objeto sao 400. Nao existe campo de texto livre: nada que um agente escreva chega a um LLM ou a um log por este caminho.
-- `request_id`: `[A-Za-z0-9][A-Za-z0-9_-]{7,63}`. `asset`: simbolo em maiusculas. `amount`: inteiro positivo em **unidades minimas** (lamports), sem zero a esquerda, ate 2^53-1. `destination`: chave publica Solana valida.
-- **O agente nao vem no corpo**: vem do token. Mandar `agent` no corpo e campo extra (400), entao nao da para falar em nome de outro agente.
-- O 400 diz o campo e o codigo (`unknown_field`, `must_be_string`, `invalid_format`, `out_of_range`, `missing`, `duplicate_field`, `not_json`, `not_object`, `trailing_data`), nunca repete o valor recebido. Pedido invalido nao consulta a Coingecko nem grava evidencia.
-- Corpo ate 4 KB; `Content-Type: application/json` obrigatorio.
+- Exactly these 4 fields, all **strings**. An extra field, a repeated key, a value that is not a string, invalid JSON and data after the object are all 400. There is no free-text field: nothing an agent writes reaches an LLM or a log through this path.
+- `request_id`: `[A-Za-z0-9][A-Za-z0-9_-]{7,63}`. `asset`: uppercase symbol. `amount`: positive integer in **minimum units** (lamports), no leading zero, up to 2^53-1. `destination`: a valid Solana public key.
+- **The agent is not in the body**: it comes from the token. Sending `agent` in the body is an extra field (400), so an agent cannot speak on behalf of another one.
+- The 400 states the field and the code (`unknown_field`, `must_be_string`, `invalid_format`, `out_of_range`, `missing`, `duplicate_field`, `not_json`, `not_object`, `trailing_data`) and never repeats the received value. An invalid request neither queries Coingecko nor records evidence.
+- Body up to 4 KB; `Content-Type: application/json` is mandatory.
 
-## Autenticacao
+## Authentication
 
-`Authorization: Bearer <token>`. O cadastro (`config/agents.yaml`, modelo em `config/agents.example.yaml`) guarda **so o SHA-256 do token**. Token e 256 bits aleatorios (`cbt_` + 64 hex), entao hash rapido basta. A comparacao percorre todos os agentes em tempo constante. Agente desconhecido, token ausente, errado, vazio ou de esquema errado recebem a mesma resposta 401. O cadastro e validado na subida (id repetido, hash repetido, hash mal formado, campo extra e token no lugar do hash derrubam a subida).
+`Authorization: Bearer <token>`. The registry (`config/agents.yaml`, template in `config/agents.example.yaml`) stores **only the SHA-256 of the token**. A token is 256 random bits (`cbt_` + 64 hex), so a fast hash is enough. The comparison walks all agents in constant time. An unknown agent and a missing, wrong, empty or wrong-scheme token get the same 401 response. The registry is validated at startup (a repeated id, a repeated hash, a malformed hash, an extra field or a token in place of the hash all abort the start).
 
-Gerar um par: `go run ./cmd/cbctl token new`. O token vai para o agente; a linha `token_sha256` vai para `config/agents.yaml` (ignorado pelo git). Remover o agente do arquivo revoga o acesso na proxima subida.
+Generate a pair: `go run ./cmd/cbctl token new`. The token goes to the agent; the `token_sha256` line goes to `config/agents.yaml` (ignored by git). Removing the agent from the file revokes access on the next start.
 
-## Decisao e idempotencia
+## Decision and idempotency
 
-- A decisao e gravada com id deterministico `dec_<agente>_<request_id>`. **Mesmo id repetido devolve a decisao original** (`"duplicate": true`), sem reavaliar e sem consultar a Coingecko, mesmo que a validade ja tenha vencido. O id repetido com outra intencao (quantidade, destino ou ativo) e **409**: a resposta original nunca e devolvida para um pedido diferente.
-- A resposta e montada so a partir do registro gravado; a nova e a repetida saem do mesmo lugar. Ao agente vao so os **codigos** de motivo; o detalhe (que pode ter texto de erro externo) fica na evidencia.
-- Toda decisao, inclusive BLOCK, vira evidencia. Se gravar falhar, a resposta e 500: **sem evidencia nao ha aprovacao**.
-- Ativo fora da allowlist de ativos vira BLOCK `NO_COVERAGE`, gravado.
+- The decision is stored with the deterministic id `dec_<agent>_<request_id>`. **A repeated id returns the original decision** (`"duplicate": true`), without re-evaluating and without querying Coingecko, even if the validity has already expired. A repeated id with a different intent (amount, destination or asset) is **409**: the original response is never returned for a different request.
+- The response is built only from the stored record; the new and the repeated response come from the same place. Only the reason **codes** go to the agent; the detail (which may contain external error text) stays in the evidence.
+- Every decision, BLOCK included, becomes evidence. If storing fails, the response is 500: **without evidence there is no approval**.
+- An asset outside the asset allowlist becomes a recorded BLOCK `NO_COVERAGE`.
 
-## Auditoria por segunda fonte
+## Second-source audit
 
-Quando a politica traz `audit`, o gateway consulta o preco onchain do mesmo mint depois de obter o preco principal e passa os dois ao motor (`policy.Inputs.Audit`). `gateway.New` **recusa subir** se a politica exige auditoria e `Config.Audit` nao foi configurado. Pedido repetido devolve a decisao original e nao consulta de novo; politica sem auditoria nao faz a segunda chamada. As duas chamadas brutas ficam guardadas, e o `verify` confere a segunda (ver `docs/ANCORA_VERIFY.md`).
+When the policy carries `audit`, the gateway queries the onchain price of the same mint after obtaining the primary price and passes both to the engine (`policy.Inputs.Audit`). `gateway.New` **refuses to start** if the policy requires an audit and `Config.Audit` was not configured. A repeated request returns the original decision and does not query again; a policy without audit does not make the second call. Both raw calls are stored, and `verify` checks the second one (see `docs/ANCHOR_VERIFY.md`).
 
-## Limite diario
+## Daily limit
 
-Soma o valor das decisoes APPROVE das ultimas 24 h (janela movel, fronteira inclusiva), de **todos os agentes**: o limite e da carteira. Aprovado e ainda nao executado conta como gasto (conservador); BLOCK nao conta. Falha ao ler o gasto vira BLOCK `SPEND_UNKNOWN`. "Ler gasto, decidir e gravar" e uma secao critica unica (`decideMu`), entao 40 pedidos simultaneos de 50 USD com limite de 200 aprovam exatamente 4. Duplicatas simultaneas do mesmo id avaliam uma vez so (trava por id).
+Sums the value of the APPROVE decisions of the last 24 h (sliding window, inclusive boundary) from **all agents**: the limit belongs to the wallet. Approved-but-not-yet-executed counts as spent (conservative); BLOCK does not count. Failing to read the spend becomes BLOCK `SPEND_UNKNOWN`. "Read spend, decide and store" is a single critical section (`decideMu`), so 40 simultaneous requests of 50 USD with a limit of 200 approve exactly 4. Simultaneous duplicates of the same id are evaluated only once (per-id lock).
 
-## Limites conhecidos
+## Known limits
 
-- Trava em memoria: vale para um processo. Mais de uma instancia do gateway sobre o mesmo banco precisa de trava no banco (a unicidade do id de evidencia ja barra a duplicata, mas nao o estouro do limite diario).
-- Limite por agente: balde de fichas, 60 pedidos/min por padrao (`CB_RATE_PER_MINUTE`, 1 a 6000), aplicado depois da autenticacao; excedido = HTTP 429 com `Retry-After`, sem chamar a Coingecko nem gravar nada. Em memoria (um processo).
-- Sem TLS proprio: o gateway deve ficar atras de um proxy que termine TLS, ou ser exposto so em loopback/rede privada.
-- A chave Demo da Coingecko continua nao medida (ver `docs/COINGECKO.md`).
+- In-memory lock: valid for one process. More than one gateway instance over the same database needs a database lock (evidence id uniqueness already stops the duplicate, but not an overrun of the daily limit).
+- Per-agent limit: token bucket, 60 requests/min by default (`CB_RATE_PER_MINUTE`, 1 to 6000), applied after authentication; exceeded = HTTP 429 with `Retry-After`, without calling Coingecko or storing anything. In memory (one process).
+- No TLS of its own: the gateway must sit behind a proxy that terminates TLS, or be exposed only on loopback or a private network.
+- The Coingecko Demo key is still unmeasured (see `docs/COINGECKO.md`).

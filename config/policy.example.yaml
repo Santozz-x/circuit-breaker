@@ -1,5 +1,5 @@
-# Politica do Circuit Breaker. Valores em USD sao strings decimais (ate 6 casas).
-# Mudou qualquer valor: muda o hash, e a mudanca fica registrada na evidencia.
+# Circuit Breaker policy. USD values are decimal strings (up to 6 decimal places).
+# Changing any value changes the hash, and the change is recorded in the evidence.
 schema_version: 1
 name: demo
 version: 1
@@ -8,11 +8,11 @@ limits:
   per_operation_usd: "50"
   daily_usd: "200"
 
-# Simbolos que precisam existir na allowlist de ativos (config/assets*.json).
+# Symbols that must exist in the asset allowlist (config/assets*.json).
 assets:
   - SOL
 
-# Chaves publicas (devnet) que podem receber. Troque pelos destinos do ensaio.
+# Public keys (devnet) that may receive funds. Replace with the rehearsal destinations.
 destinations:
   - EtL26XkcPoTDtACgA7BYABFXqumUY2eLtxFQSScZDMTM
 
@@ -23,12 +23,13 @@ data:
 authorization:
   validity_seconds: 120
 
-# Auditoria por segunda fonte (T6.1). Opcional: sem este bloco a politica nao
-# exige segunda conferencia. Com ele, o gateway compara o preco do /simple com o
-# preco onchain do mesmo mint: acima da tolerancia (em pontos-base, 100 = 1%)
-# bloqueia por PRICE_DIVERGENCE; segunda fonte fora do ar bloqueia por
-# AUDIT_UNAVAILABLE. Medido em SOL (docs/COINGECKO.md): 20 a 28 bps em 15 amostras
-# de 2026-12-09 e 86 a 105 bps em 2026-12-08. 150 passa o que medimos e pega
-# uma cotacao adulterada ou travada. Revise com dado novo.
+# Second-source audit (T6.1). Optional: without this block the policy does not
+# require a second check. With it, the gateway compares the /simple price with
+# the onchain price of the same mint: above the tolerance (in basis points,
+# 100 = 1%) it blocks with PRICE_DIVERGENCE; a second source that is down blocks
+# with AUDIT_UNAVAILABLE. Measured on SOL (docs/COINGECKO.md): 20 to 28 bps in
+# 15 samples on 2026-12-09 and 86 to 105 bps on 2026-12-08. 150 lets through
+# what we measured and still catches a tampered or frozen quote. Revisit it
+# with new data.
 audit:
   max_divergence_bps: 150

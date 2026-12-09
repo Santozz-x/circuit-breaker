@@ -1,33 +1,33 @@
-# Como a Coingecko e usada (T1.3)
+# How Coingecko is used (T1.3)
 
-Medido com a chave Analyst do hackathon em 2026-12-08, `https://pro-api.coingecko.com/api/v3`, header `x-cg-pro-api-key`. Dado ao vivo muda; os numeros abaixo sao fotos. O registro completo das medicoes de 2026-12-07 esta no doc de endpoints da pasta de planejamento.
+Measured with the hackathon Analyst key on 2026-12-08, `https://pro-api.coingecko.com/api/v3`, header `x-cg-pro-api-key`. Live data changes; the numbers below are snapshots. The full record of the 2026-12-07 measurements is in the endpoints doc of the planning folder.
 
-## Caminho central (decidir uma transferencia)
+## Core path (deciding a transfer)
 
-| Funcao no sistema | Endpoint | Medido | Decisao que depende dele |
+| Function in the system | Endpoint | Measured | Decision that depends on it |
 |---|---|---|---|
-| Preco com instante da fonte | `/simple/token_price/solana?contract_addresses={mint}&vs_currencies=usd&include_last_updated_at=true` | sim (HTTP 200) | limite em USD, frescor (`last_updated_at`) |
-| Preco onchain (segunda fonte) | `/onchain/simple/networks/solana/token_price/{mint}` | sim (HTTP 200) | auditor: divergencia entre fontes |
-| Cobertura do ativo | mint ausente nas duas respostas | sim, mint inexistente real | `NO_COVERAGE` |
+| Price with the source timestamp | `/simple/token_price/solana?contract_addresses={mint}&vs_currencies=usd&include_last_updated_at=true` | yes (HTTP 200) | USD limit, freshness (`last_updated_at`) |
+| Onchain price (second source) | `/onchain/simple/networks/solana/token_price/{mint}` | yes (HTTP 200) | auditor: divergence between sources |
+| Asset coverage | mint absent from both responses | yes, a real nonexistent mint | `NO_COVERAGE` |
 
-Pacote: `internal/market`. Recibo de cada chamada: `internal/coingecko` (corpo bruto + SHA-256).
+Package: `internal/market`. Receipt of every call: `internal/coingecko` (raw body + SHA-256).
 
-## O que a medicao ensinou
+## What the measurement taught
 
-1. **Mint inexistente nao da erro**: HTTP 200 com `token_prices: {}` (onchain) ou `{}` (simple). Cobertura = mint presente na resposta.
-2. **Fontes divergem**: SOL em 2026-12-08, `/simple` 59,86 e onchain 60,49 (1,05%). O auditor (T6.1) usa essa diferenca; a tolerancia saiu de dado: 15 amostras em 2026-12-09 deram 20,15 a 28,18 bps (mediana 24,96; o preco onchain ficou constante em 62,5658 durante os ~5 minutos, enquanto o `/simple` variou entre 62,39 e 62,44). Ver `docs/POLITICA.md`.
-3. **So o `/simple` informa o instante** (`last_updated_at`, 6 s de idade na medicao). O preco onchain nao informa nenhum. Por isso o frescor usa so o instante da fonte: dado sem instante e recusado (`MISSING_TIMESTAMP`), e o instante em que nos recebemos a resposta nunca vale como frescor.
-4. **O `/simple` devolve numero JSON de ponto flutuante** (ex.: `59.97`); o onchain devolve string. O parse guarda o literal como string e todas as contas usam `math/big`.
+1. **A nonexistent mint is not an error**: HTTP 200 with `token_prices: {}` (onchain) or `{}` (simple). Coverage = mint present in the response.
+2. **The sources diverge**: SOL on 2026-12-08, `/simple` 59.86 and onchain 60.49 (1.05%). The auditor (T6.1) uses that difference; the tolerance came from data: 15 samples on 2026-12-09 gave 20.15 to 28.18 bps (median 24.96; the onchain price stayed constant at 62.5658 during the ~5 minutes while `/simple` varied between 62.39 and 62.44). See `docs/POLICY.md`.
+3. **Only `/simple` reports the timestamp** (`last_updated_at`, 6 s old at measurement time). The onchain price reports none. That is why freshness uses only the source timestamp: data without a timestamp is refused (`MISSING_TIMESTAMP`), and the instant at which we received the response never counts as freshness.
+4. **`/simple` returns a floating-point JSON number** (e.g. `59.97`); onchain returns a string. The parser keeps the literal as a string and all arithmetic uses `math/big`.
 
-## Motivos de recusa deste modulo (codigos estaveis)
+## Refusal reasons of this module (stable codes)
 
-`NO_COVERAGE`, `STALE_DATA`, `MISSING_TIMESTAMP`, `FUTURE_TIMESTAMP`. O auditor acrescenta `PRICE_DIVERGENCE` e `AUDIT_UNAVAILABLE` (na politica).
+`NO_COVERAGE`, `STALE_DATA`, `MISSING_TIMESTAMP`, `FUTURE_TIMESTAMP`. The auditor adds `PRICE_DIVERGENCE` and `AUDIT_UNAVAILABLE` (in the policy).
 
-## O que NAO foi medido
+## What was NOT measured
 
-- **Chave Demo**: nao temos uma. O criterio da T1.3 ("o caminho central funciona com chave Demo para o juiz rodar com chave propria") **segue em aberto**. Alem de medir, o cliente hoje so fala com `pro-api.coingecko.com`; suportar a chave Demo exige host e header proprios, que ainda nao verifiquei. Nao declarar compatibilidade com Demo ate medir.
-- Extras Analyst (OHLCV por token, trades, WebSocket) ficam fora do caminho central ate a T1.6/T1.7.
+- **Demo key**: we do not have one. The T1.3 criterion ("the core path works with a Demo key so a judge can run it with their own key") **is still open**. Besides measuring, the client currently only talks to `pro-api.coingecko.com`; supporting the Demo key needs its own host and header, which I have not verified yet. Do not claim Demo compatibility until measured.
+- Analyst extras (per-token OHLCV, trades, WebSocket) stay outside the core path until T1.6/T1.7.
 
-## Ativos
+## Assets
 
-`config/assets.example.json`: SOL nativo valorado pelo wrapped SOL de mainnet (`So111...112`). Token SPL de teste entra quando a T5.1 criar o mint na devnet (precisa de SOL de devnet). A allowlist e validada na subida (mint e chave publica de 32 bytes, sem duplicata, sem campo extra) e tem hash canonico que vai em cada registro.
+`config/assets.example.json`: native SOL valued through mainnet wrapped SOL (`So111...112`). A test SPL token arrives when T5.1 creates the mint on devnet (it needs devnet SOL). The allowlist is validated at startup (the mint is a 32-byte public key, no duplicates, no extra fields) and has a canonical hash that goes into every record.

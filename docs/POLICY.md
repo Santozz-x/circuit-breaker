@@ -1,0 +1,56 @@
+# Policy and decision engine (T3.3, T3.4, T3.5, T6.1)
+
+Package `internal/policy`. Example file: `config/policy.example.yaml`.
+
+## Policy file
+
+Strict YAML: an unknown field, a duplicate key, more than one document and any out-of-range value abort the start (`ErrInvalid`). USD limits are decimal strings with up to 6 decimal places (no sign, no scientific notation). `limits.daily_usd` cannot be lower than `limits.per_operation_usd`.
+
+The hash (`Policy.Hash()`) is the SHA-256 of the canonical form of the content: comments, list order and formatting (`"50"` vs `"50.0"`) do not change the hash; any value that changes the decision does. Every decision record carries the name, version and hash. `policy.Register` stores a `policy_change` record (previous and new hash) when the hash differs from the last registered one; call it on every start.
+
+## Rules and reason codes (stable)
+
+| Code | When |
+|---|---|
+| `AMOUNT_INVALID` | amount zero or above 2^53-1 minimum units |
+| `ASSET_NOT_ALLOWED` | asset outside the policy, or the resolved asset differs from the requested one |
+| `DESTINATION_INVALID` / `DESTINATION_NOT_ALLOWED` | destination is not a public key / outside the allowlist |
+| `NO_COVERAGE` | Coingecko has no price for the mainnet mint |
+| `DATA_UNAVAILABLE` | error or missing price, invalid price |
+| `QUOTE_MINT_MISMATCH` | the received price belongs to another mint |
+| `STALE_DATA` / `MISSING_TIMESTAMP` / `FUTURE_TIMESTAMP` | freshness (package `market`) |
+| `LIMIT_PER_OPERATION_EXCEEDED` | USD value above the per-operation limit |
+| `LIMIT_DAILY_EXCEEDED` | daily spend + value above the daily limit |
+| `SPEND_UNKNOWN` | daily spend unknown or errored |
+| `PRICE_DIVERGENCE` | only with `audit` enabled: the onchain price of the same mint diverges from the primary price above the tolerance |
+| `AUDIT_UNAVAILABLE` | only with `audit` enabled: the second source failed, does not cover the asset, belongs to the wrong mint or could not be measured |
+| `POLICY_UNAVAILABLE` / `INTERNAL_ERROR` | missing policy / panic during evaluation |
+
+Limits are compared as exact fractions (`math/big`): a value equal to the limit passes; 1 micro-USD above blocks. All applicable reasons are listed, not only the first.
+
+## Second-source audit (T6.1)
+
+Optional block `audit.max_divergence_bps` (integer from 1 to 10000; 100 = 1%). Without the block nothing changes: the hash of a policy without audit is the same as before T6.1 (pinned by a test), so nobody sees a `policy_change` without having touched the policy. With the block, the decision is only APPROVE if the second source (`/onchain/simple/networks/solana/token_price/{mint}`) agrees with `/simple` within the tolerance.
+
+- The divergence is `|primary - second| / primary x 10000`, as an exact fraction (`math/big`). The engine **recomputes** it from the two prices; the number the caller brings is not used. A value equal to the limit passes; above blocks (the `50.00` text in the evidence truncates, the comparison does not).
+- Second source down, with no coverage, for another mint, equal to the primary source or unreadable: BLOCK `AUDIT_UNAVAILABLE`. Never "I could not check, so it passes".
+- Without a primary price there is nothing to check: the reason is the price one, with no audit noise, and the second query is not even made.
+- It only tightens: the audit adds reasons and never removes any. Tested by comparing the same input with and without audit.
+- Integer YAML fields (`version`, `data.*`, `authorization.validity_seconds`, `audit.max_divergence_bps`) reject `50.5`, `5e1` and `60.0`: the YAML decoder used to truncate silently and the policy would be worth something different from what is written. Found during this work.
+- The decision evidence gains the `audit` block (status `OK` / `DIVERGENT` / `UNAVAILABLE`, tolerance, second price, raw call id, divergence). The `policy_change` record carries `audit_max_divergence_bps`, which is the trust anchor of `cbctl verify`.
+
+### Tolerance in the example
+
+`config/policy.example.yaml` uses 150 bps. Measured on SOL: 20.15 to 28.18 bps in 15 samples of 2026-12-09 (median 24.96), 47.50 bps in the end-to-end test of the same day and 86 to 105 bps on 2026-12-08. The tolerance covers the maximum we saw with room to spare and still catches a tampered or frozen quote. It is a policy choice over a small time window; revisit it with more data. Calibration test: `go test -tags integration -run TestCalibrateDivergenceBetweenSources ./internal/market` (spends 2 calls per sample).
+
+## Fail closed
+
+`Evaluate` only returns APPROVE if every rule passed explicitly. An error, `nil`, missing data, a zeroed clock or a panic becomes BLOCK with a reason. A BLOCK never has a validity and `Authorized` returns false. A BLOCK decision also becomes an evidence record (`Decision.Record`): refusing without a trace would be a silent failure. If the evidence cannot be stored (e.g. invalid UTF-8 in the input), the error propagates and execution must not proceed.
+
+`Decision.Authorized(now)` is what the executor calls right before signing: valid only until `ExpiresAt` (inclusive).
+
+## What is not wired yet
+
+- The daily spend (`Inputs.DailySpentUSD`) comes from the caller; the database query arrives with the gateway (T3.1). Counting approved-but-not-executed as spent is the conservative choice.
+- The engine trusts the `Asset` the caller resolved from the asset allowlist (`market.Registry`); it checks the symbol and the mint of the price, it does not redo the resolution.
+- REVIEW by threshold and human approval: T3.6.
