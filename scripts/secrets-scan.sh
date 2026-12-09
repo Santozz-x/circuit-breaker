@@ -6,6 +6,7 @@ mode="staged"; [ "${1:-}" = "--all" ] && mode="all"
 found=0
 declare -A RULES=(
   [coingecko-key]='CG-[A-Za-z0-9]{20,}'
+  [google-api-key]='(AIza[0-9A-Za-z_-]{30,}|\bAQ\.[A-Za-z0-9_-]{30,})'
   [keypair-json]='\[\s*([0-9]{1,3}\s*,\s*){63}[0-9]{1,3}\s*\]'
   [pem-private-key]='-----BEGIN [A-Z ]*PRIVATE KEY-----'
   [url-with-credential]='https?://[^/[:space:]:@]+:[^/[:space:]@]+@'

@@ -58,8 +58,30 @@ It does not prove what a model "meant". It proves the decision is consistent wit
 - Verify: 15 tamper cases (deleted block, flipped verdict, fabricated number, wrong facts hash, forged registered policy...).
 - Mutation test over the new guards: 19 mutants, 18 killed; the survivor is equivalent (the explicit `INVALID` case and the catch-all give the same code).
 
+## Provider: Gemini (D6)
+
+`internal/analyst/gemini` implements `analyst.Model` over the Gemini REST API (`generateContent`, free tier from Google AI Studio). Settings, read by `app.LoadConfig`:
+
+| Variable | Meaning |
+|---|---|
+| `GEMINI_API_KEY` | required when the policy has `analyst.required`; otherwise unused |
+| `GEMINI_MODEL` | optional; default `gemini-3.5-flash-lite` |
+
+`app.Build` refuses to start when the policy requires the analyst and the key is missing or the model name is invalid.
+
+Measured on 2026-12-09 with the real key: `gemini-3.5-flash-lite` answers in 0.8 to 2.4 s and honors `responseMimeType: application/json`; `gemini-3.1-flash-lite` answers in under 1 s; `gemini-3.5-flash` returned an answer with no text when `maxOutputTokens` was tiny (a thinking model; the adapter treats that as an error); `gemini-2.5-flash` is closed to new users. In 3 real reviews of a typical approved transfer, 2 returned `OK / NO_OBJECTION` and 1 got `503 high demand` from the free tier, which is why the adapter retries once on 503 and 429 (and why a provider outage blocks instead of approving).
+
+Key handling, each point pinned by a test:
+
+- the key travels only in the `x-goog-api-key` header, never in a URL or in the body;
+- the endpoint is a constant of the program, not configuration: nothing in the environment can point the key at another host (tests use `WithBaseURL`, which accepts https or loopback only);
+- redirects are not followed, because a custom header would be replayed to the new host;
+- every error is scrubbed of the key and bounded in size, even if the server echoes the key back; a network error does not show the URL;
+- the model name is validated before it goes into a URL path; the response is read with a 256 KiB limit; a finish reason other than `STOP`, an empty answer, a blocked prompt or thought-only parts are errors.
+
+What a free tier means for privacy: Google may retain and use free-tier prompts to improve its products. The prompt only carries the normalized facts above (prices, public mint and destination, hashes), no secrets and no requester text. A production deployment should use a paid plan without retention.
+
 ## Not done yet
 
-- **No provider adapter.** `analyst.Model` is the only piece that depends on an LLM provider, and nothing implements it for production. It needs decision D6 (provider, model, key). Until then `app.Build` cannot start a policy that requires the analyst (fail closed); tests use a fake model.
 - Tool calling: today the facts go in the user message as JSON. A provider adapter can expose them as a tool result without changing the contract.
-- T6.4 (injection suite with real results) and T6.5 (client agent in a loop) need the real model.
+- T6.4 (injection suite with real results) and T6.5 (client agent in a loop) now have a real model to run against; they are the next step.

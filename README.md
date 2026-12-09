@@ -4,7 +4,7 @@ A gateway between autonomous agents and a Solana wallet. An agent asks for a tra
 
 Execution happens on **devnet**; USD valuation uses **mainnet** data (Coingecko does not index devnet). Every record labels both networks.
 
-> Status: Long Tail hackathon (AI Agents track), in development. What exists today: evidence, Coingecko client, assets, policy, gateway API, Memo anchor on devnet, `cbctl verify` and the deterministic second-source price auditor and the LLM analyst gate (validator, tighten-only engine step, `verify` checks; no production provider adapter yet, see `docs/ANALYST.md`). **Not built yet**: executor, per-asset breaker, a real LLM provider and the client agent in a loop.
+> Status: Long Tail hackathon (AI Agents track), in development. What exists today: evidence, Coingecko client, assets, policy, gateway API, Memo anchor on devnet, `cbctl verify` and the deterministic second-source price auditor and the LLM analyst gate (validator, tighten-only engine step, `verify` checks, Gemini adapter; see `docs/ANALYST.md`). **Not built yet**: executor, per-asset breaker, the prompt-injection suite with real results and the client agent in a loop.
 
 ## Run
 

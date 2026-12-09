@@ -14,6 +14,9 @@ case_() {
   git rm -q --cached -f file.txt
 }
 case_ "Coingecko key"           'x = CG-abcdefghijklmnopqrstuvwx' catch  # secrets-scan:allow
+case_ "Google key (AIza)"         'k = AIzaSyA-abcdefghijklmnopqrstuvwxyz0123456' catch  # secrets-scan:allow
+case_ "Google key (AQ.)"           'k = AQ.Ab8abcdefghijklmnopqrstuvwxyz0123456789' catch  # secrets-scan:allow
+case_ "AQ. in ordinary text"       'the AQ.2 gauge reads fine' pass  # secrets-scan:allow
 case_ "URL with user and password" 'rpc = https://user:pass123@rpc.example.invalid/v1' catch  # secrets-scan:allow
 case_ "URL with api-key"        'rpc = https://rpc.example.invalid/?api-key=abcdef123456' catch  # secrets-scan:allow
 case_ "URL with key"            'u = https://rpc.example.invalid/x?foo=1&key=abcdef123456' catch  # secrets-scan:allow
