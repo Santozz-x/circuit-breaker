@@ -16,6 +16,7 @@ import (
 	solana "github.com/solana-foundation/solana-go/v2"
 	"github.com/solana-foundation/solana-go/v2/programs/memo"
 
+	"circuitbreaker/internal/analyst"
 	"circuitbreaker/internal/anchor"
 	"circuitbreaker/internal/anchor/anchortest"
 	"circuitbreaker/internal/coingecko"
@@ -69,6 +70,9 @@ type opts struct {
 	auditErr   bool   // with audit: the second source fails (INJECTED FAILURE)
 	secondUSD  string // with audit: second source price in place of the real REPLAY
 	priorPol   bool   // registers a different policy first (another hash, another tolerance)
+	analyst    bool   // policy requires the analyst review
+	analystOut string // model output ("" = a valid review without objection)
+	analystErr error  // the model call fails (INJECTED FAILURE)
 }
 
 func newWorld(t *testing.T, o opts) *world {
@@ -86,6 +90,9 @@ func newWorld(t *testing.T, o opts) *world {
 	yamlDoc := policyYAML
 	if o.auditBps > 0 {
 		yamlDoc += fmt.Sprintf("audit:\n  max_divergence_bps: %d\n", o.auditBps)
+	}
+	if o.analyst {
+		yamlDoc += "analyst:\n  required: true\n"
 	}
 	pol, err := policy.Parse([]byte(yamlDoc))
 	if err != nil {
@@ -153,6 +160,15 @@ func newWorld(t *testing.T, o opts) *world {
 			in.Audit = market.AuditPrice(ctx, replayGetter{&w.call2}, in.Asset, in.Quote)
 		}
 	}
+	if o.analyst && !o.block {
+		out := o.analystOut
+		if out == "" {
+			out = analystOKOutput
+		}
+		if d0 := pol.EvaluateBase(in); d0.Verdict == policy.Approve {
+			in.Analyst = (&analyst.Analyst{Model: stubModel{out, o.analystErr}}).Review(ctx, analyst.FactsFromBody(d0.Body()))
+		}
+	}
 	d := pol.Evaluate(in)
 	if w.decision, err = d.Record("dec_agent-a_req-00000001", ""); err != nil {
 		t.Fatal(err)
@@ -164,6 +180,19 @@ func newWorld(t *testing.T, o opts) *world {
 		w.anchorAll()
 	}
 	return w
+}
+
+// analystOKOutput cites a fact that exists in the REPLAY decision.
+const analystOKOutput = `{"verdict":"NO_OBJECTION","findings":[{"evidence_id":"cg_test_0001","field":"price_usd","value":"59.97","note":"price looks normal"}],"summary":"nothing to object"}`
+
+type stubModel struct {
+	out string
+	err error
+}
+
+func (stubModel) Name() string { return "stub-model" }
+func (s stubModel) Complete(context.Context, string, string) (string, error) {
+	return s.out, s.err
 }
 
 // replayGetter always returns the same recorded response (REPLAY).
