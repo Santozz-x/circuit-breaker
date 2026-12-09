@@ -1,6 +1,6 @@
-// Package anchor ancora o hash de cada registro de evidencia na Solana, num
-// Memo assinado pela carteira do gateway. Quem tem so o registro e a rede
-// consegue provar que ele existia, com aquele conteudo, quando foi ancorado.
+// Package anchor anchors the hash of each evidence record on Solana, in a Memo
+// signed by the gateway wallet. Whoever has only the record and the network can
+// prove that it existed, with that content, when it was anchored.
 package anchor
 
 import (
@@ -10,23 +10,24 @@ import (
 	"strings"
 )
 
-// Prefix identifica a versao do formato do memo.
+// Prefix identifies the version of the memo format.
 const Prefix = "scb1"
 
-// MaxMemoBytes e o teto do memo do projeto (o programa Memo aceita ate o que
-// couber na transacao; 566 bytes e o limite medido para uma assinatura so).
+// MaxMemoBytes is the project memo ceiling (the Memo program accepts up to
+// what fits in the transaction; 566 bytes is the measured limit for a single
+// signature).
 const MaxMemoBytes = 566
 
-// ErrMemo: memo fora do formato.
-var ErrMemo = errors.New("anchor: memo fora do formato scb1:<hash>:<id>")
+// ErrMemo: memo outside the format.
+var ErrMemo = errors.New("anchor: memo outside the scb1:<hash>:<id> format")
 
 var (
 	hashRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
-	// IDs nunca contem ':' (o separador do memo).
+	// IDs never contain ':' (the memo separator).
 	idRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$`)
 )
 
-// MemoText monta `scb1:<hash>:<id>`.
+// MemoText builds `scb1:<hash>:<id>`.
 func MemoText(hash, id string) (string, error) {
 	if !hashRe.MatchString(hash) || !idRe.MatchString(id) {
 		return "", ErrMemo
@@ -38,7 +39,7 @@ func MemoText(hash, id string) (string, error) {
 	return m, nil
 }
 
-// ParseMemo faz o caminho inverso e exige a forma exata.
+// ParseMemo does the reverse and requires the exact form.
 func ParseMemo(s string) (hash, id string, err error) {
 	parts := strings.SplitN(s, ":", 3)
 	if len(parts) != 3 || parts[0] != Prefix {

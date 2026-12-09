@@ -13,42 +13,42 @@ import (
 	"circuitbreaker/internal/store"
 )
 
-// Tipos de registro envolvidos.
+// Record types involved.
 const (
 	TypeAnchor = "anchor"
 	idPrefix   = "anc_"
 )
 
-// AnchoredTypes sao os tipos de registro que o servico ancora.
+// AnchoredTypes are the record types the service anchors.
 var AnchoredTypes = []string{"decision", "policy_change"}
 
 const timeLayout = "2006-01-02T15:04:05.000Z"
 
-// ErrNotConfirmed: a rede nao confirmou o memo no prazo. Nenhum registro de
-// ancora e gravado: sem confirmacao nao ha afirmacao.
-var ErrNotConfirmed = errors.New("anchor: memo nao confirmado no prazo")
+// ErrNotConfirmed: the network did not confirm the memo in time. No anchor
+// record is stored: without confirmation there is no claim.
+var ErrNotConfirmed = errors.New("anchor: memo not confirmed in time")
 
-// Ledger e o que o servico precisa do armazenamento.
+// Ledger is what the service needs from storage.
 type Ledger interface {
 	AppendEvidence(ctx context.Context, r *evidence.Record) error
 	GetEvidence(ctx context.Context, id string) (*evidence.Record, error)
 	ListEvidenceByTypeSince(ctx context.Context, typ string, since time.Time) ([]*evidence.Record, error)
 }
 
-// Service ancora registros. Signer e a carteira do gateway: ela assina o memo e
-// paga a taxa.
+// Service anchors records. Signer is the gateway wallet: it signs the memo and
+// pays the fee.
 type Service struct {
 	Chain          Chain
 	Signer         solana.PrivateKey
 	Ledger         Ledger
-	Cluster        string // rotulo gravado no registro (ex.: "devnet")
+	Cluster        string // label stored in the record (e.g. "devnet")
 	Now            func() time.Time
 	Sleep          func(ctx context.Context, d time.Duration) error
 	ConfirmTimeout time.Duration
 	PollEvery      time.Duration
 }
 
-// AnchorID e o id do registro de ancora de um registro de evidencia.
+// AnchorID is the id of the anchor record of an evidence record.
 func AnchorID(id string) string { return idPrefix + id }
 
 func (s *Service) defaults() {
@@ -78,15 +78,16 @@ func (s *Service) defaults() {
 	}
 }
 
-// AnchorRecord ancora um registro. Idempotente: se ja existe ancora para ele,
-// devolve a existente sem enviar nada. Devolve o registro de ancora.
+// AnchorRecord anchors a record. Idempotent: if an anchor already exists for
+// it, it returns the existing one without sending anything. It returns the
+// anchor record.
 func (s *Service) AnchorRecord(ctx context.Context, rec *evidence.Record) (*evidence.Record, error) {
 	s.defaults()
 	if err := rec.Verify(); err != nil {
-		return nil, fmt.Errorf("anchor: registro %s nao confere, nao sera ancorado: %w", rec.ID, err)
+		return nil, fmt.Errorf("anchor: record %s does not verify, it will not be anchored: %w", rec.ID, err)
 	}
 	if rec.Type == TypeAnchor {
-		return nil, errors.New("anchor: registros de ancora nao sao ancorados")
+		return nil, errors.New("anchor: anchor records are not anchored")
 	}
 	if existing, err := s.Ledger.GetEvidence(ctx, AnchorID(rec.ID)); err == nil {
 		return existing, nil
@@ -114,14 +115,14 @@ func (s *Service) AnchorRecord(ctx context.Context, rec *evidence.Record) (*evid
 		}
 		return nil
 	}); err != nil {
-		return nil, fmt.Errorf("anchor: assinar: %w", err)
+		return nil, fmt.Errorf("anchor: signing: %w", err)
 	}
 	if err := s.Chain.Simulate(ctx, tx); err != nil {
 		return nil, err
 	}
 	sig, err := s.Chain.Send(ctx, tx)
 	if err != nil {
-		return nil, fmt.Errorf("anchor: enviar: %w", err)
+		return nil, fmt.Errorf("anchor: sending: %w", err)
 	}
 
 	st, err := s.waitConfirmed(ctx, sig)
@@ -163,7 +164,7 @@ func (s *Service) waitConfirmed(ctx context.Context, sig solana.Signature) (*TxS
 		}
 		if st != nil {
 			if st.Err != nil {
-				return nil, fmt.Errorf("anchor: memo falhou na rede: %v", st.Err)
+				return nil, fmt.Errorf("anchor: memo failed on the network: %v", st.Err)
 			}
 			if st.Confirmation == "confirmed" || st.Confirmation == "finalized" {
 				return st, nil
@@ -178,9 +179,9 @@ func (s *Service) waitConfirmed(ctx context.Context, sig solana.Signature) (*TxS
 	}
 }
 
-// AnchorPending ancora, em ordem, os registros dos tipos ancoraveis que ainda
-// nao tem ancora. Para no primeiro erro (rede fora nao deve ser martelada) e
-// devolve quantos ancorou antes dele.
+// AnchorPending anchors, in order, the records of the anchorable types that
+// do not have an anchor yet. It stops at the first error (a down network must
+// not be hammered) and returns how many it anchored before it.
 func (s *Service) AnchorPending(ctx context.Context) (int, error) {
 	s.defaults()
 	n := 0

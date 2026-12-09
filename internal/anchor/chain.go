@@ -15,20 +15,20 @@ import (
 	"github.com/solana-foundation/solana-go/v2/rpc/jsonrpc"
 )
 
-// ErrTxNotFound: a rede nao conhece a transacao.
-var ErrTxNotFound = errors.New("anchor: transacao nao encontrada na rede")
+// ErrTxNotFound: the network does not know the transaction.
+var ErrTxNotFound = errors.New("anchor: transaction not found on the network")
 
-// ErrRPCURL: URL de RPC recusada.
-var ErrRPCURL = errors.New("anchor: URL de RPC recusada")
+// ErrRPCURL: RPC URL refused.
+var ErrRPCURL = errors.New("anchor: RPC URL refused")
 
-// TxStatus e o estado de confirmacao de uma assinatura.
+// TxStatus is the confirmation state of a signature.
 type TxStatus struct {
-	Confirmation string // processed, confirmed ou finalized
+	Confirmation string // processed, confirmed or finalized
 	Slot         uint64
 	Err          any
 }
 
-// TxInfo e a transacao como a rede a devolve.
+// TxInfo is the transaction as the network returns it.
 type TxInfo struct {
 	Tx        *solana.Transaction
 	Slot      uint64
@@ -36,43 +36,43 @@ type TxInfo struct {
 	Err       any
 }
 
-// Chain e tudo que o projeto precisa da rede. A implementacao de producao e o
-// RPCChain; os testes usam uma rede falsa que assina de verdade.
+// Chain is everything the project needs from the network. The production
+// implementation is RPCChain; the tests use a fake network that really signs.
 type Chain interface {
 	LatestBlockhash(ctx context.Context) (solana.Hash, error)
 	Simulate(ctx context.Context, tx *solana.Transaction) error
 	Send(ctx context.Context, tx *solana.Transaction) (solana.Signature, error)
-	// Status devolve (nil, nil) quando a rede ainda nao conhece a assinatura.
+	// Status returns (nil, nil) when the network does not know the signature yet.
 	Status(ctx context.Context, sig solana.Signature) (*TxStatus, error)
 	Transaction(ctx context.Context, sig solana.Signature) (*TxInfo, error)
 }
 
-// RPCChain fala com um no RPC da Solana.
+// RPCChain talks to a Solana RPC node.
 type RPCChain struct {
 	c       *rpc.Client
-	secrets []string // trechos da URL que nunca podem aparecer em erro
+	secrets []string // URL pieces that must never appear in an error
 }
 
-// CheckRPCURL so aceita https (http apenas em loopback, para teste), sem
-// usuario e senha. A URL pode carregar chave do provedor (path ou query): por
-// isso ela nunca e logada nem gravada, e some dos erros.
+// CheckRPCURL only accepts https (http only on loopback, for tests), without
+// user and password. The URL may carry the provider key (path or query): that is
+// why it is never logged or stored, and it is removed from errors.
 func CheckRPCURL(raw string) (*url.URL, error) {
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" {
-		return nil, fmt.Errorf("%w: URL invalida", ErrRPCURL)
+		return nil, fmt.Errorf("%w: invalid URL", ErrRPCURL)
 	}
 	if u.User != nil || u.Fragment != "" {
-		return nil, fmt.Errorf("%w: sem usuario, senha ou fragmento", ErrRPCURL)
+		return nil, fmt.Errorf("%w: no user, password or fragment", ErrRPCURL)
 	}
 	host := u.Hostname()
 	loop := host == "localhost" || (net.ParseIP(host) != nil && net.ParseIP(host).IsLoopback())
 	if u.Scheme != "https" && !(loop && u.Scheme == "http") {
-		return nil, fmt.Errorf("%w: so https (http apenas em loopback)", ErrRPCURL)
+		return nil, fmt.Errorf("%w: https only (http only on loopback)", ErrRPCURL)
 	}
 	return u, nil
 }
 
-// NewRPCChain valida a URL e monta o cliente, sem seguir redirecionamento.
+// NewRPCChain validates the URL and builds the client, without following redirects.
 func NewRPCChain(raw string) (*RPCChain, error) {
 	u, err := CheckRPCURL(raw)
 	if err != nil {
@@ -80,7 +80,7 @@ func NewRPCChain(raw string) (*RPCChain, error) {
 	}
 	hc := &http.Client{
 		Timeout:       30 * time.Second,
-		CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("redirecionamento recusado") },
+		CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("redirect refused") },
 	}
 	cl := rpc.NewWithCustomRPCClient(jsonrpc.NewClientWithOpts(raw, &jsonrpc.RPCClientOpts{HTTPClient: hc}))
 	secrets := []string{raw}
@@ -111,7 +111,7 @@ func (r *RPCChain) redact(err error) error {
 	return err
 }
 
-// LatestBlockhash implementa Chain.
+// LatestBlockhash implements Chain.
 func (r *RPCChain) LatestBlockhash(ctx context.Context) (solana.Hash, error) {
 	out, err := r.c.GetLatestBlockhash(ctx, rpc.CommitmentFinalized)
 	if err != nil {
@@ -120,25 +120,25 @@ func (r *RPCChain) LatestBlockhash(ctx context.Context) (solana.Hash, error) {
 	return out.Value.Blockhash, nil
 }
 
-// Simulate implementa Chain: so passa se a simulacao nao der erro.
+// Simulate implements Chain: it only passes if the simulation returns no error.
 func (r *RPCChain) Simulate(ctx context.Context, tx *solana.Transaction) error {
 	sim, err := r.c.SimulateTransactionWithOpts(ctx, tx, &rpc.SimulateTransactionOpts{SigVerify: true, Commitment: rpc.CommitmentConfirmed})
 	if err != nil {
 		return r.redact(err)
 	}
 	if sim.Value.Err != nil {
-		return fmt.Errorf("anchor: simulacao recusada: %v", sim.Value.Err)
+		return fmt.Errorf("anchor: simulation refused: %v", sim.Value.Err)
 	}
 	return nil
 }
 
-// Send implementa Chain.
+// Send implements Chain.
 func (r *RPCChain) Send(ctx context.Context, tx *solana.Transaction) (solana.Signature, error) {
 	sig, err := r.c.SendTransactionWithOpts(ctx, tx, rpc.TransactionOpts{PreflightCommitment: rpc.CommitmentConfirmed})
 	return sig, r.redact(err)
 }
 
-// Status implementa Chain.
+// Status implements Chain.
 func (r *RPCChain) Status(ctx context.Context, sig solana.Signature) (*TxStatus, error) {
 	out, err := r.c.GetSignatureStatuses(ctx, true, sig)
 	if err != nil {
@@ -151,8 +151,8 @@ func (r *RPCChain) Status(ctx context.Context, sig solana.Signature) (*TxStatus,
 	return &TxStatus{Confirmation: string(v.ConfirmationStatus), Slot: v.Slot, Err: v.Err}, nil
 }
 
-// Transaction implementa Chain, pedindo a forma binaria (base64) para poder
-// verificar as assinaturas localmente.
+// Transaction implements Chain, asking for the binary form (base64) so the
+// signatures can be verified locally.
 func (r *RPCChain) Transaction(ctx context.Context, sig solana.Signature) (*TxInfo, error) {
 	v0 := uint64(0)
 	out, err := r.c.GetTransaction(ctx, sig, &rpc.GetTransactionOpts{
@@ -169,7 +169,7 @@ func (r *RPCChain) Transaction(ctx context.Context, sig solana.Signature) (*TxIn
 	}
 	tx, err := out.Transaction.GetTransaction()
 	if err != nil || tx == nil {
-		return nil, fmt.Errorf("anchor: decodificar transacao: %v", err)
+		return nil, fmt.Errorf("anchor: decoding transaction: %v", err)
 	}
 	info := &TxInfo{Tx: tx, Slot: out.Slot}
 	if out.Meta != nil {
