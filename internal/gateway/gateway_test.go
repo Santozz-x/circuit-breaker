@@ -123,6 +123,11 @@ func newEnv(t *testing.T) *env { return newEnvWith(t, policyYAML, nil) }
 
 // newEnvWith builds the environment with the given policy and audit source.
 func newEnvWith(t *testing.T, policyDoc string, audit AuditSource) *env {
+	return newEnvFull(t, policyDoc, audit, nil)
+}
+
+// newEnvFull also takes the analyst source.
+func newEnvFull(t *testing.T, policyDoc string, audit AuditSource, an AnalystSource) *env {
 	t.Helper()
 	st, err := store.Open(":memory:")
 	if err != nil {
@@ -146,7 +151,7 @@ func newEnvWith(t *testing.T, policyDoc string, audit AuditSource) *env {
 	e := &env{st: st, clk: &clock{t: t0}, logs: &bytes.Buffer{}, tokA: tokA, tokB: tokB}
 	e.quotes = &fakeQuotes{clk: e.clk}
 	e.led = &failLedger{Ledger: st}
-	e.h, err = New(Config{Agents: agents, Registry: reg, Policy: pol, Ledger: e.led, Quotes: e.quotes, Audit: audit,
+	e.h, err = New(Config{Agents: agents, Registry: reg, Policy: pol, Ledger: e.led, Quotes: e.quotes, Audit: audit, Analyst: an,
 		Now: e.clk.Now, Log: log.New(e.logs, "", 0)})
 	if err != nil {
 		t.Fatal(err)
