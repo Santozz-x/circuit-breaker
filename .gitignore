@@ -20,3 +20,6 @@ data/
 config/agents.yaml
 config/policy.yaml
 config/assets.json
+
+# real records for scripts/try.sh (no secrets; see samples/README.md)
+!samples/evidence.db

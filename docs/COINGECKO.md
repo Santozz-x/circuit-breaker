@@ -24,6 +24,8 @@ Package: `internal/market`. Receipt of every call: `internal/coingecko` (raw bod
 
 5. **The onchain token price can freeze.** On 2026-12-09 `/onchain/simple/.../token_price` (and `/onchain/networks/solana/tokens/{mint}`) returned exactly 62.388913582993069966157440388 for SOL from at least 18:59 to 19:15 UTC, while `/simple` and the SOL/USDC pool moved to 61.2. The auditor then measured 187.60 bps and blocked (fail closed, but a false divergence). The pool endpoint was live in the same minutes (61.20, 6 bps from `/simple`). **Fixed** the same day: with `audit.pools` the auditor uses the pool price (`docs/POLICY.md`).
 
+6. **Onchain data can lag by minutes.** On 2026-12-09 at 19:57:53 UTC the newest trade of the SOL/USDC Orca pool in `/trades` was from 19:49:56 and the newest 5 min candle had started 773 s earlier, while a mainnet RPC showed 99 successful transactions on the pool between 19:55:59 and 19:58:01. The breaker answered `BREAKER_UNAVAILABLE` (`max_data_age_seconds` 600) and blocked: correct, and a risk for a live demo.
+
 ## Refusal reasons of this module (stable codes)
 
 `NO_COVERAGE`, `STALE_DATA`, `MISSING_TIMESTAMP`, `FUTURE_TIMESTAMP`. The auditor adds `PRICE_DIVERGENCE` and `AUDIT_UNAVAILABLE` (in the policy).
