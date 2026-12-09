@@ -19,6 +19,8 @@ import (
 
 	solana "github.com/solana-foundation/solana-go/v2"
 
+	"circuitbreaker/internal/analyst"
+	"circuitbreaker/internal/analyst/gemini"
 	"circuitbreaker/internal/anchor"
 	"circuitbreaker/internal/coingecko"
 	"circuitbreaker/internal/gateway"
@@ -52,6 +54,11 @@ type Config struct {
 	// RatePerMinute is the per-agent request limit (CB_RATE_PER_MINUTE; 0 = default).
 	RatePerMinute int
 
+	// LLM analyst (T6.2): only used, and then required, when the policy has
+	// analyst.required. The endpoint is not configurable: the key goes to one host.
+	GeminiKey   Secret
+	GeminiModel string // GEMINI_MODEL; empty = gemini.DefaultModel
+
 	// Anchoring (CB_ANCHOR=1): the gateway anchors decisions on devnet in the background.
 	Anchor       bool
 	RPCURL       Secret // may carry the provider key: never printed
@@ -62,6 +69,11 @@ type Config struct {
 
 // newChain exists so the tests can swap the network.
 var newChain = func(rawURL string) (anchor.Chain, error) { return anchor.NewRPCChain(rawURL) }
+
+// newModel exists so the tests can swap the LLM provider.
+var newModel = func(key Secret, model string) (analyst.Model, error) {
+	return gemini.New(string(key), model)
+}
 
 // Default values.
 const (
@@ -78,13 +90,15 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 		return def
 	}
 	c := Config{
-		Listen:     or("CB_LISTEN", DefaultListen),
-		DBPath:     or("CB_DB", DefaultDB),
-		PolicyPath: or("CB_POLICY", "config/policy.yaml"),
-		AssetsPath: or("CB_ASSETS", "config/assets.json"),
-		AgentsPath: or("CB_AGENTS", "config/agents.yaml"),
-		BaseURL:    or("COINGECKO_BASE_URL", ""),
-		APIKey:     Secret(strings.TrimSpace(getenv("COINGECKO_API_KEY"))),
+		Listen:      or("CB_LISTEN", DefaultListen),
+		DBPath:      or("CB_DB", DefaultDB),
+		PolicyPath:  or("CB_POLICY", "config/policy.yaml"),
+		AssetsPath:  or("CB_ASSETS", "config/assets.json"),
+		AgentsPath:  or("CB_AGENTS", "config/agents.yaml"),
+		BaseURL:     or("COINGECKO_BASE_URL", ""),
+		APIKey:      Secret(strings.TrimSpace(getenv("COINGECKO_API_KEY"))),
+		GeminiKey:   Secret(strings.TrimSpace(getenv("GEMINI_API_KEY"))),
+		GeminiModel: or("GEMINI_MODEL", ""),
 	}
 	switch strings.TrimSpace(getenv("CB_ALLOW_REMOTE")) {
 	case "", "0":
@@ -209,10 +223,26 @@ func Build(ctx context.Context, cfg Config, logger *log.Logger, now func() time.
 	if err != nil {
 		return nil, fmt.Errorf("registering policy: %w", err)
 	}
-	h, err := gateway.New(gateway.Config{
+	gwCfg := gateway.Config{
 		Agents: agents, Registry: reg, Policy: pol, Ledger: st,
 		Quotes: gateway.CoingeckoQuotes{Client: cg}, Audit: gateway.CoingeckoQuotes{Client: cg}, Now: now, Log: logger, RatePerMinute: cfg.RatePerMinute,
-	})
+	}
+	// A policy that requires the analyst does not start without a usable model:
+	// the alternative is a gateway that blocks everything and nobody knows why.
+	if pol.AnalystRequired() {
+		if cfg.GeminiKey == "" {
+			return nil, fmt.Errorf("%w: the policy requires the analyst and GEMINI_API_KEY is missing", ErrConfig)
+		}
+		m, err := newModel(cfg.GeminiKey, cfg.GeminiModel)
+		if err != nil {
+			return nil, fmt.Errorf("%w: analyst model: %v", ErrConfig, err)
+		}
+		gwCfg.Analyst = &analyst.Analyst{Model: m}
+		if logger != nil {
+			logger.Printf("analyst enabled: %s", m.Name())
+		}
+	}
+	h, err := gateway.New(gwCfg)
 	if err != nil {
 		return nil, err
 	}
