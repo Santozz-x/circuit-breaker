@@ -10,6 +10,8 @@ Measured with the hackathon Analyst key on 2026-12-08, `https://pro-api.coingeck
 | Onchain price (second source) | `/onchain/simple/networks/solana/token_price/{mint}` | yes (HTTP 200) | auditor: divergence between sources |
 | Asset coverage | mint absent from both responses | yes, a real nonexistent mint | `NO_COVERAGE` |
 
+Circuit breaker (`internal/breaker`, `docs/BREAKER.md`): `/onchain/networks/solana/pools/{pool}` and its `/ohlcv/minute`, on one pinned pool.
+
 Package: `internal/market`. Receipt of every call: `internal/coingecko` (raw body + SHA-256).
 
 ## What the measurement taught
@@ -18,6 +20,8 @@ Package: `internal/market`. Receipt of every call: `internal/coingecko` (raw bod
 2. **The sources diverge**: SOL on 2026-12-08, `/simple` 59.86 and onchain 60.49 (1.05%). The auditor (T6.1) uses that difference; the tolerance came from data: 15 samples on 2026-12-09 gave 20.15 to 28.18 bps (median 24.96; the onchain price stayed constant at 62.5658 during the ~5 minutes while `/simple` varied between 62.39 and 62.44). See `docs/POLICY.md`.
 3. **Only `/simple` reports the timestamp** (`last_updated_at`, 6 s old at measurement time). The onchain price reports none. That is why freshness uses only the source timestamp: data without a timestamp is refused (`MISSING_TIMESTAMP`), and the instant at which we received the response never counts as freshness.
 4. **`/simple` returns a floating-point JSON number** (e.g. `59.97`); onchain returns a string. The parser keeps the literal as a string and all arithmetic uses `math/big`.
+
+5. **The onchain token price can freeze.** On 2026-12-09 `/onchain/simple/.../token_price` (and `/onchain/networks/solana/tokens/{mint}`) returned exactly 62.388913582993069966157440388 for SOL from at least 18:59 to 19:15 UTC, while `/simple` and the SOL/USDC pool moved to 61.2. The auditor then measured 187.60 bps and blocked (fail closed, but a false divergence). The pool endpoint was live in the same minutes (61.20, 6 bps from `/simple`). **Open**: whether the auditor should use the pinned pool as its second source.
 
 ## Refusal reasons of this module (stable codes)
 
