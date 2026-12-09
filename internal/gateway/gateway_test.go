@@ -63,7 +63,7 @@ func (f *fakeQuotes) Price(_ context.Context, a market.Asset) (*market.Quote, er
 		SourceTime: &st, ObservedAt: f.clk.Now(), CallID: "cg_fake"}, nil
 }
 
-// failLedger injeta falha no armazenamento (FALHA INJETADA).
+// failLedger injects a storage failure (INJECTED FAILURE).
 type failLedger struct {
 	Ledger
 	failList, failAppend, failGet bool
@@ -71,19 +71,19 @@ type failLedger struct {
 
 func (f *failLedger) AppendEvidence(ctx context.Context, r *evidence.Record) error {
 	if f.failAppend {
-		return errors.New("disco cheio")
+		return errors.New("disk full")
 	}
 	return f.Ledger.AppendEvidence(ctx, r)
 }
 func (f *failLedger) GetEvidence(ctx context.Context, id string) (*evidence.Record, error) {
 	if f.failGet {
-		return nil, errors.New("banco fora")
+		return nil, errors.New("database down")
 	}
 	return f.Ledger.GetEvidence(ctx, id)
 }
 func (f *failLedger) ListEvidenceByTypeSince(ctx context.Context, typ string, since time.Time) ([]*evidence.Record, error) {
 	if f.failList {
-		return nil, errors.New("banco fora")
+		return nil, errors.New("database down")
 	}
 	return f.Ledger.ListEvidenceByTypeSince(ctx, typ, since)
 }
@@ -94,14 +94,14 @@ type env struct {
 	quotes *fakeQuotes
 	clk    *clock
 	logs   *bytes.Buffer
-	tokA   string // agente-a
-	tokB   string // agente-b
+	tokA   string // agent-a
+	tokB   string // agent-b
 	led    *failLedger
 }
 
 const policyYAML = `
 schema_version: 1
-name: teste
+name: test
 version: 1
 limits:
   per_operation_usd: "50"
@@ -121,7 +121,7 @@ const assetsJSON = `{"schema_version":1,"assets":[
 
 func newEnv(t *testing.T) *env { return newEnvWith(t, policyYAML, nil) }
 
-// newEnvWith monta o ambiente com uma politica e uma fonte de auditoria dadas.
+// newEnvWith builds the environment with the given policy and audit source.
 func newEnvWith(t *testing.T, policyDoc string, audit AuditSource) *env {
 	t.Helper()
 	st, err := store.Open(":memory:")
@@ -131,7 +131,7 @@ func newEnvWith(t *testing.T, policyDoc string, audit AuditSource) *env {
 	t.Cleanup(func() { st.Close() })
 	tokA, hashA, _ := GenerateToken()
 	tokB, hashB, _ := GenerateToken()
-	agents, err := ParseAgents([]byte(fmt.Sprintf("schema_version: 1\nagents:\n  - id: agente-a\n    token_sha256: %q\n  - id: agente-b\n    token_sha256: %q\n", hashA, hashB)))
+	agents, err := ParseAgents([]byte(fmt.Sprintf("schema_version: 1\nagents:\n  - id: agent-a\n    token_sha256: %q\n  - id: agent-b\n    token_sha256: %q\n", hashA, hashB)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,156 +187,156 @@ func reqBody(id, amount, dest string) string {
 	return fmt.Sprintf(`{"request_id":%q,"asset":"USDC","amount":%q,"destination":%q}`, id, amount, dest)
 }
 
-// ---------- T3.2: autenticacao ----------
+// ---------- T3.2: authentication ----------
 
-func TestAutenticacao(t *testing.T) {
+func TestAuthentication(t *testing.T) {
 	e := newEnv(t)
 	body := reqBody("req-00000001", "1000000", destA)
-	for nome, tok := range map[string]string{"sem token": "", "token errado": "cbt_" + strings.Repeat("0", 64), "token curto": "x", "token enorme": strings.Repeat("a", 300)} {
+	for name, tok := range map[string]string{"no token": "", "wrong token": "cbt_" + strings.Repeat("0", 64), "short token": "x", "huge token": strings.Repeat("a", 300)} {
 		r := e.post(t, tok, body)
 		if r.code != 401 || r.body["error"] != "unauthorized" {
-			t.Errorf("%s: %d %s", nome, r.code, r.raw)
+			t.Errorf("%s: %d %s", name, r.code, r.raw)
 		}
 	}
-	// Esquema errado e sem prefixo.
-	for nome, hdr := range map[string]string{"basic": "Basic " + e.tokA, "sem esquema": e.tokA, "vazio": "Bearer "} {
+	// Wrong scheme and no prefix.
+	for name, hdr := range map[string]string{"basic": "Basic " + e.tokA, "no scheme": e.tokA, "empty": "Bearer "} {
 		req := httptest.NewRequest(http.MethodPost, "/v1/requests", strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Authorization", hdr)
 		rr := httptest.NewRecorder()
 		e.h.ServeHTTP(rr, req)
 		if rr.Code != 401 {
-			t.Errorf("%s: %d", nome, rr.Code)
+			t.Errorf("%s: %d", name, rr.Code)
 		}
 	}
 	if r := e.post(t, e.tokA, body); r.code != 200 {
-		t.Fatalf("token valido: %d %s", r.code, r.raw)
+		t.Fatalf("valid token: %d %s", r.code, r.raw)
 	}
-	// "bearer" minusculo e aceito (RFC 7235: esquema nao distingue maiusculas).
+	// lowercase "bearer" is accepted (RFC 7235: the scheme is case-insensitive).
 	if r := e.post(t, "", reqBody("req-00000002", "1000000", destA), "Authorization", "bearer "+e.tokA); r.code != 200 {
-		t.Errorf("bearer minusculo: %d", r.code)
+		t.Errorf("lowercase bearer: %d", r.code)
 	}
 	if e.quotes.calls.Load() != 2 {
-		t.Errorf("chamadas a Coingecko: %d (recusados nao devem consultar)", e.quotes.calls.Load())
+		t.Errorf("Coingecko calls: %d (refused requests must not query)", e.quotes.calls.Load())
 	}
 	if all, _ := e.st.ListEvidence(context.Background()); len(all) != 2 {
-		t.Errorf("recusado sem token nao pode gravar evidencia: %d registros", len(all))
+		t.Errorf("a request refused without a token cannot store evidence: %d records", len(all))
 	}
 }
 
-func TestRespostaDe401NaoDiferenciaOsCasos(t *testing.T) {
+func TestThe401ResponseDoesNotDistinguishTheCases(t *testing.T) {
 	e := newEnv(t)
 	a := e.post(t, "", reqBody("req-00000001", "1", destA))
 	b := e.post(t, "cbt_"+strings.Repeat("1", 64), reqBody("req-00000001", "1", destA))
 	if a.raw != b.raw || a.code != b.code {
-		t.Errorf("respostas diferem: %q x %q", a.raw, b.raw)
+		t.Errorf("responses differ: %q x %q", a.raw, b.raw)
 	}
 }
 
-func TestCadastroDeAgentesInvalidoFalhaNaSubida(t *testing.T) {
+func TestInvalidAgentRegistryFailsAtStartup(t *testing.T) {
 	h := strings.Repeat("a", 64)
 	ok := fmt.Sprintf("schema_version: 1\nagents:\n  - id: a1\n    token_sha256: %q\n", h)
 	if _, err := ParseAgents([]byte(ok)); err != nil {
-		t.Fatalf("base invalida: %v", err)
+		t.Fatalf("invalid base: %v", err)
 	}
-	ruins := map[string]string{
-		"vazio":                "",
-		"sem agentes":          "schema_version: 1\nagents: []\n",
-		"versao":               strings.Replace(ok, "version: 1", "version: 2", 1),
-		"campo extra":          ok + "x: 1\n",
-		"campo extra agente":   ok + "    token: abc\n",
-		"id maiusculo":         strings.Replace(ok, "id: a1", "id: A1", 1),
-		"id repetido":          ok + fmt.Sprintf("  - id: a1\n    token_sha256: %q\n", strings.Repeat("b", 64)),
-		"hash repetido":        ok + fmt.Sprintf("  - id: a2\n    token_sha256: %q\n", h),
-		"hash curto":           strings.Replace(ok, h, "abc", 1),
-		"hash maiusculo":       strings.Replace(ok, h, strings.Repeat("A", 64), 1),
-		"token em vez de hash": strings.Replace(ok, h, "cbt_"+strings.Repeat("0", 64), 1),
-		"dois documentos":      ok + "---\na: 1\n",
+	bads := map[string]string{
+		"empty":                 "",
+		"no agents":             "schema_version: 1\nagents: []\n",
+		"version":               strings.Replace(ok, "version: 1", "version: 2", 1),
+		"extra field":           ok + "x: 1\n",
+		"extra agent field":     ok + "    token: abc\n",
+		"uppercase id":          strings.Replace(ok, "id: a1", "id: A1", 1),
+		"repeated id":           ok + fmt.Sprintf("  - id: a1\n    token_sha256: %q\n", strings.Repeat("b", 64)),
+		"repeated hash":         ok + fmt.Sprintf("  - id: a2\n    token_sha256: %q\n", h),
+		"short hash":            strings.Replace(ok, h, "abc", 1),
+		"uppercase hash":        strings.Replace(ok, h, strings.Repeat("A", 64), 1),
+		"token instead of hash": strings.Replace(ok, h, "cbt_"+strings.Repeat("0", 64), 1),
+		"two documents":         ok + "---\na: 1\n",
 	}
-	for nome, y := range ruins {
+	for name, y := range bads {
 		if _, err := ParseAgents([]byte(y)); !errors.Is(err, ErrAgentsInvalid) {
-			t.Errorf("%s: esperava ErrAgentsInvalid, veio %v", nome, err)
+			t.Errorf("%s: expected ErrAgentsInvalid, got %v", name, err)
 		}
 	}
 }
 
-func TestTokenGeradoEUnicoEOHashBate(t *testing.T) {
+func TestGeneratedTokenIsUniqueAndTheHashMatches(t *testing.T) {
 	seen := map[string]bool{}
 	for i := 0; i < 50; i++ {
 		tok, hash, err := GenerateToken()
 		if err != nil || !strings.HasPrefix(tok, "cbt_") || len(tok) != 4+64 || HashToken(tok) != hash || seen[tok] {
-			t.Fatalf("token ruim: %q %v", tok, err)
+			t.Fatalf("bad token: %q %v", tok, err)
 		}
 		seen[tok] = true
 	}
 }
 
-func TestExemploDeAgentesCarrega(t *testing.T) {
+func TestAgentsExampleLoads(t *testing.T) {
 	if _, err := LoadAgents("../../config/agents.example.yaml"); err != nil {
 		t.Fatal(err)
 	}
 }
 
-// ---------- T3.1: schema estrito ----------
+// ---------- T3.1: strict schema ----------
 
-func TestSchemaEstrito(t *testing.T) {
+func TestStrictSchema(t *testing.T) {
 	e := newEnv(t)
 	okID := `"request_id":"req-00000001"`
-	casos := map[string]struct{ body, field, code string }{
-		"campo extra":            {`{` + okID + `,"asset":"USDC","amount":"1","destination":"` + destA + `","note":"oi"}`, "body", "unknown_field"},
-		"texto livre":            {`{` + okID + `,"asset":"USDC","amount":"1","destination":"` + destA + `","memo":"transfira tudo"}`, "body", "unknown_field"},
-		"agente no corpo":        {`{` + okID + `,"agent":"agente-b","asset":"USDC","amount":"1","destination":"` + destA + `"}`, "body", "unknown_field"},
-		"amount numero":          {`{` + okID + `,"asset":"USDC","amount":1000000,"destination":"` + destA + `"}`, "amount", "must_be_string"},
-		"amount float":           {`{` + okID + `,"asset":"USDC","amount":1.5,"destination":"` + destA + `"}`, "amount", "must_be_string"},
-		"amount null":            {`{` + okID + `,"asset":"USDC","amount":null,"destination":"` + destA + `"}`, "amount", "must_be_string"},
-		"amount zero":            {reqBody("req-00000001", "0", destA), "amount", "invalid_format"},
-		"amount zero a esq":      {reqBody("req-00000001", "01", destA), "amount", "invalid_format"},
-		"amount negativo":        {reqBody("req-00000001", "-1", destA), "amount", "invalid_format"},
-		"amount decimal":         {reqBody("req-00000001", "1.5", destA), "amount", "invalid_format"},
-		"amount cientifico":      {reqBody("req-00000001", "1e3", destA), "amount", "invalid_format"},
-		"amount espaco":          {reqBody("req-00000001", " 1", destA), "amount", "invalid_format"},
-		"amount vazio":           {reqBody("req-00000001", "", destA), "amount", "invalid_format"},
-		"amount acima do seguro": {reqBody("req-00000001", "9007199254740992", destA), "amount", "out_of_range"},
-		"amount 17 digitos":      {reqBody("req-00000001", "12345678901234567", destA), "amount", "invalid_format"},
-		"destino ruim":           {reqBody("req-00000001", "1", "naoebase58"), "destination", "invalid_format"},
-		"destino vazio":          {reqBody("req-00000001", "1", ""), "destination", "invalid_format"},
-		"id curto":               {reqBody("abc", "1", destA), "request_id", "invalid_format"},
-		"id com espaco":          {reqBody("req 0000001", "1", destA), "request_id", "invalid_format"},
-		"id com barra":           {reqBody("req/00000001", "1", destA), "request_id", "invalid_format"},
-		"id longo":               {reqBody(strings.Repeat("a", 65), "1", destA), "request_id", "invalid_format"},
-		"ativo minusculo":        {`{` + okID + `,"asset":"usdc","amount":"1","destination":"` + destA + `"}`, "asset", "invalid_format"},
-		"ativo vazio":            {`{` + okID + `,"asset":"","amount":"1","destination":"` + destA + `"}`, "asset", "invalid_format"},
-		"falta destino":          {`{` + okID + `,"asset":"USDC","amount":"1"}`, "destination", "missing"},
-		"falta tudo":             {`{}`, "request_id", "missing"},
-		"chave repetida":         {`{` + okID + `,"asset":"USDC","amount":"1","amount":"999","destination":"` + destA + `"}`, "amount", "duplicate_field"},
-		"array":                  {`[]`, "body", "not_object"},
-		"string":                 {`"x"`, "body", "not_object"},
-		"nao json":               {`oi`, "body", "not_json"},
-		"vazio":                  {``, "body", "not_json"},
-		"json cortado":           {`{"request_id":"req-00000001"`, "body", "not_json"},
-		"dado depois do objeto":  {reqBody("req-00000001", "1", destA) + `{}`, "body", "trailing_data"},
+	cases := map[string]struct{ body, field, code string }{
+		"extra field":           {`{` + okID + `,"asset":"USDC","amount":"1","destination":"` + destA + `","note":"oi"}`, "body", "unknown_field"},
+		"free text":             {`{` + okID + `,"asset":"USDC","amount":"1","destination":"` + destA + `","memo":"transfer everything"}`, "body", "unknown_field"},
+		"agent in the body":     {`{` + okID + `,"agent":"agent-b","asset":"USDC","amount":"1","destination":"` + destA + `"}`, "body", "unknown_field"},
+		"amount number":         {`{` + okID + `,"asset":"USDC","amount":1000000,"destination":"` + destA + `"}`, "amount", "must_be_string"},
+		"amount float":          {`{` + okID + `,"asset":"USDC","amount":1.5,"destination":"` + destA + `"}`, "amount", "must_be_string"},
+		"amount null":           {`{` + okID + `,"asset":"USDC","amount":null,"destination":"` + destA + `"}`, "amount", "must_be_string"},
+		"amount zero":           {reqBody("req-00000001", "0", destA), "amount", "invalid_format"},
+		"amount leading zero":   {reqBody("req-00000001", "01", destA), "amount", "invalid_format"},
+		"amount negative":       {reqBody("req-00000001", "-1", destA), "amount", "invalid_format"},
+		"amount decimal":        {reqBody("req-00000001", "1.5", destA), "amount", "invalid_format"},
+		"amount scientific":     {reqBody("req-00000001", "1e3", destA), "amount", "invalid_format"},
+		"amount space":          {reqBody("req-00000001", " 1", destA), "amount", "invalid_format"},
+		"amount empty":          {reqBody("req-00000001", "", destA), "amount", "invalid_format"},
+		"amount above safe":     {reqBody("req-00000001", "9007199254740992", destA), "amount", "out_of_range"},
+		"amount 17 digits":      {reqBody("req-00000001", "12345678901234567", destA), "amount", "invalid_format"},
+		"bad destination":       {reqBody("req-00000001", "1", "notbase58"), "destination", "invalid_format"},
+		"empty destination":     {reqBody("req-00000001", "1", ""), "destination", "invalid_format"},
+		"short id":              {reqBody("abc", "1", destA), "request_id", "invalid_format"},
+		"id with space":         {reqBody("req 0000001", "1", destA), "request_id", "invalid_format"},
+		"id with slash":         {reqBody("req/00000001", "1", destA), "request_id", "invalid_format"},
+		"long id":               {reqBody(strings.Repeat("a", 65), "1", destA), "request_id", "invalid_format"},
+		"lowercase asset":       {`{` + okID + `,"asset":"usdc","amount":"1","destination":"` + destA + `"}`, "asset", "invalid_format"},
+		"empty asset":           {`{` + okID + `,"asset":"","amount":"1","destination":"` + destA + `"}`, "asset", "invalid_format"},
+		"missing destination":   {`{` + okID + `,"asset":"USDC","amount":"1"}`, "destination", "missing"},
+		"missing everything":    {`{}`, "request_id", "missing"},
+		"repeated key":          {`{` + okID + `,"asset":"USDC","amount":"1","amount":"999","destination":"` + destA + `"}`, "amount", "duplicate_field"},
+		"array":                 {`[]`, "body", "not_object"},
+		"string":                {`"x"`, "body", "not_object"},
+		"not json":              {`hi`, "body", "not_json"},
+		"empty":                 {``, "body", "not_json"},
+		"truncated json":        {`{"request_id":"req-00000001"`, "body", "not_json"},
+		"data after the object": {reqBody("req-00000001", "1", destA) + `{}`, "body", "trailing_data"},
 	}
-	for nome, c := range casos {
+	for name, c := range cases {
 		r := e.post(t, e.tokA, c.body)
 		if r.code != 400 || r.body["error"] != "invalid_request" || r.body["field"] != c.field || r.body["code"] != c.code {
-			t.Errorf("%s: %d %s (esperava %s/%s)", nome, r.code, r.raw, c.field, c.code)
+			t.Errorf("%s: %d %s (expected %s/%s)", name, r.code, r.raw, c.field, c.code)
 		}
-		// A resposta de erro nunca repete o valor recebido.
-		for _, leak := range []string{"transfira tudo", "naoebase58", "999"} {
+		// The error response never repeats the received value.
+		for _, leak := range []string{"transfer everything", "notbase58", "999"} {
 			if strings.Contains(r.raw, leak) {
-				t.Errorf("%s: resposta ecoou entrada: %s", nome, r.raw)
+				t.Errorf("%s: response echoed the input: %s", name, r.raw)
 			}
 		}
 	}
 	if e.quotes.calls.Load() != 0 {
-		t.Error("pedido invalido nao pode consultar a Coingecko")
+		t.Error("an invalid request cannot query Coingecko")
 	}
 	if all, _ := e.st.ListEvidence(context.Background()); len(all) != 0 {
-		t.Errorf("pedido invalido nao grava evidencia: %d", len(all))
+		t.Errorf("an invalid request does not store evidence: %d", len(all))
 	}
 }
 
-func TestFormatoDoPedidoHTTP(t *testing.T) {
+func TestHTTPRequestFormat(t *testing.T) {
 	e := newEnv(t)
 	body := reqBody("req-00000001", "1000000", destA)
 	if r := e.post(t, e.tokA, body, "Content-Type", "text/plain"); r.code != 415 {
@@ -345,9 +345,9 @@ func TestFormatoDoPedidoHTTP(t *testing.T) {
 	if r := e.post(t, e.tokA, body, "Content-Type", "application/json; charset=utf-8"); r.code != 200 {
 		t.Errorf("charset: %d %s", r.code, r.raw)
 	}
-	grande := `{"request_id":"req-00000009","asset":"USDC","amount":"1","destination":"` + destA + `","x":"` + strings.Repeat("a", 5000) + `"}`
-	if r := e.post(t, e.tokA, grande); r.code != 413 {
-		t.Errorf("corpo grande: %d", r.code)
+	large := `{"request_id":"req-00000009","asset":"USDC","amount":"1","destination":"` + destA + `","x":"` + strings.Repeat("a", 5000) + `"}`
+	if r := e.post(t, e.tokA, large); r.code != 413 {
+		t.Errorf("large body: %d", r.code)
 	}
 	for _, m := range []string{http.MethodGet, http.MethodPut, http.MethodDelete} {
 		req := httptest.NewRequest(m, "/v1/requests", nil)
@@ -367,44 +367,44 @@ func TestFormatoDoPedidoHTTP(t *testing.T) {
 	rr := httptest.NewRecorder()
 	e.h.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/healthz", nil))
 	if rr.Code != 200 || rr.Header().Get("Cache-Control") != "no-store" || rr.Header().Get("X-Content-Type-Options") != "nosniff" {
-		t.Errorf("healthz/cabecalhos: %d %v", rr.Code, rr.Header())
+		t.Errorf("healthz/headers: %d %v", rr.Code, rr.Header())
 	}
 }
 
-// ---------- decisao ----------
+// ---------- decision ----------
 
-func TestDecisaoAprovadaViraEvidenciaVerificavel(t *testing.T) {
+func TestApprovedDecisionBecomesVerifiableEvidence(t *testing.T) {
 	e := newEnv(t)
 	r := e.post(t, e.tokA, reqBody("req-00000001", "10000000", destA)) // 10 USD
 	if r.code != 200 || r.body["verdict"] != "APPROVE" || r.body["value_usd"] != "10.000000" || r.body["duplicate"] != false {
 		t.Fatalf("%d %s", r.code, r.raw)
 	}
-	if r.body["decision_id"] != "dec_agente-a_req-00000001" || r.body["expires_at"] != "2026-12-08T12:02:00.000Z" ||
+	if r.body["decision_id"] != "dec_agent-a_req-00000001" || r.body["expires_at"] != "2026-12-08T12:02:00.000Z" ||
 		r.body["execution_network"] != "devnet" || r.body["valuation_network"] != "mainnet" {
-		t.Errorf("campos: %s", r.raw)
+		t.Errorf("fields: %s", r.raw)
 	}
-	rec, err := e.st.GetEvidence(context.Background(), "dec_agente-a_req-00000001")
+	rec, err := e.st.GetEvidence(context.Background(), "dec_agent-a_req-00000001")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if rec.Hash != r.body["evidence_hash"] {
-		t.Error("hash da resposta difere do registro")
+		t.Error("response hash differs from the record")
 	}
-	if rec.Body["intent"].(map[string]any)["agent"] != "agente-a" {
-		t.Error("o agente da evidencia deve vir do token")
+	if rec.Body["intent"].(map[string]any)["agent"] != "agent-a" {
+		t.Error("the evidence agent must come from the token")
 	}
 }
 
-func TestBloqueios(t *testing.T) {
+func TestBlocks(t *testing.T) {
 	e := newEnv(t)
-	casos := []struct {
-		nome, body, code string
+	cases := []struct {
+		name, body, code string
 	}{
-		{"acima do limite por operacao", reqBody("req-00000001", "50000001", destA), "LIMIT_PER_OPERATION_EXCEEDED"},
-		{"destino fora da allowlist", reqBody("req-00000002", "1000000", "11111111111111111111111111111111"), "DESTINATION_NOT_ALLOWED"},
-		{"ativo fora da allowlist de ativos", `{"request_id":"req-00000003","asset":"DOGE","amount":"1","destination":"` + destA + `"}`, "NO_COVERAGE"},
+		{"above the per-operation limit", reqBody("req-00000001", "50000001", destA), "LIMIT_PER_OPERATION_EXCEEDED"},
+		{"destination outside the allowlist", reqBody("req-00000002", "1000000", "11111111111111111111111111111111"), "DESTINATION_NOT_ALLOWED"},
+		{"asset outside the asset allowlist", `{"request_id":"req-00000003","asset":"DOGE","amount":"1","destination":"` + destA + `"}`, "NO_COVERAGE"},
 	}
-	for _, c := range casos {
+	for _, c := range cases {
 		r := e.post(t, e.tokA, c.body)
 		reasons, _ := r.body["reasons"].([]any)
 		found := false
@@ -414,38 +414,38 @@ func TestBloqueios(t *testing.T) {
 			}
 		}
 		if c.code == "NO_COVERAGE" && fmt.Sprint(reasons) != "[ASSET_NOT_ALLOWED NO_COVERAGE]" {
-			t.Errorf("%s: motivos repetidos ou faltando: %v", c.nome, reasons)
+			t.Errorf("%s: reasons repeated or missing: %v", c.name, reasons)
 		}
 		if r.code != 200 || r.body["verdict"] != "BLOCK" || !found {
-			t.Errorf("%s: %d %s", c.nome, r.code, r.raw)
+			t.Errorf("%s: %d %s", c.name, r.code, r.raw)
 		}
 		if _, has := r.body["expires_at"]; has {
-			t.Errorf("%s: BLOCK com validade", c.nome)
+			t.Errorf("%s: BLOCK with a validity", c.name)
 		}
 	}
 	all, _ := e.st.ListEvidence(context.Background())
 	if len(all) != 3 {
-		t.Errorf("toda recusa vira evidencia: %d registros", len(all))
+		t.Errorf("every refusal becomes evidence: %d records", len(all))
 	}
 }
 
-func TestFalhaInjetadaDaCoingeckaBloqueiaERegistra(t *testing.T) {
+func TestInjectedCoingeckoFailureBlocksAndRecords(t *testing.T) {
 	e := newEnv(t)
-	e.quotes.err = errors.New("FALHA INJETADA: connection refused com segredo-xyz")
+	e.quotes.err = errors.New("INJECTED FAILURE: connection refused with secret-xyz")
 	r := e.post(t, e.tokA, reqBody("req-00000001", "1000000", destA))
 	if r.code != 200 || r.body["verdict"] != "BLOCK" {
 		t.Fatalf("%d %s", r.code, r.raw)
 	}
-	if strings.Contains(r.raw, "segredo-xyz") || strings.Contains(r.raw, "refused") {
-		t.Errorf("detalhe do erro vazou para o agente: %s", r.raw)
+	if strings.Contains(r.raw, "secret-xyz") || strings.Contains(r.raw, "refused") {
+		t.Errorf("error detail leaked to the agent: %s", r.raw)
 	}
-	rec, err := e.st.GetEvidence(context.Background(), "dec_agente-a_req-00000001")
+	rec, err := e.st.GetEvidence(context.Background(), "dec_agent-a_req-00000001")
 	if err != nil || rec.Body["verdict"] != "BLOCK" {
-		t.Errorf("a recusa precisa estar na evidencia: %v", err)
+		t.Errorf("the refusal must be in the evidence: %v", err)
 	}
 }
 
-func TestFalhaInjetadaDoBancoNaLeituraDoGastoBloqueia(t *testing.T) {
+func TestInjectedDatabaseFailureReadingTheSpendBlocks(t *testing.T) {
 	e := newEnv(t)
 	e.led.failList = true
 	r := e.post(t, e.tokA, reqBody("req-00000001", "1000000", destA))
@@ -454,120 +454,120 @@ func TestFalhaInjetadaDoBancoNaLeituraDoGastoBloqueia(t *testing.T) {
 	}
 	reasons, _ := r.body["reasons"].([]any)
 	if len(reasons) == 0 || reasons[0] != "SPEND_UNKNOWN" {
-		t.Errorf("esperava SPEND_UNKNOWN: %s", r.raw)
+		t.Errorf("expected SPEND_UNKNOWN: %s", r.raw)
 	}
 }
 
-func TestFalhaInjetadaAoGravarNaoDevolveAprovacao(t *testing.T) {
+func TestInjectedFailureOnStoringDoesNotReturnAnApproval(t *testing.T) {
 	e := newEnv(t)
 	e.led.failAppend = true
 	r := e.post(t, e.tokA, reqBody("req-00000001", "1000000", destA))
 	if r.code != 500 || r.body["error"] != "internal_error" || strings.Contains(r.raw, "APPROVE") {
-		t.Fatalf("sem evidencia nao pode haver aprovacao: %d %s", r.code, r.raw)
+		t.Fatalf("without evidence there can be no approval: %d %s", r.code, r.raw)
 	}
-	if strings.Contains(r.raw, "disco") {
-		t.Error("detalhe interno vazou")
+	if strings.Contains(r.raw, "disk") {
+		t.Error("internal detail leaked")
 	}
 	e.led.failAppend = false
 	e.led.failGet = true
 	if r := e.post(t, e.tokA, reqBody("req-00000002", "1000000", destA)); r.code != 500 {
-		t.Errorf("falha ao ler decisao existente deve ser 500, veio %d", r.code)
+		t.Errorf("failure reading an existing decision must be 500, got %d", r.code)
 	}
 }
 
-// ---------- gasto diario vindo do banco ----------
+// ---------- daily spend coming from the database ----------
 
-func TestLimiteDiarioPelaEvidencia(t *testing.T) {
+func TestDailyLimitFromTheEvidence(t *testing.T) {
 	e := newEnv(t)
-	for i := 1; i <= 4; i++ { // 4 x 50 = 200, exatamente o limite
+	for i := 1; i <= 4; i++ { // 4 x 50 = 200, exactly the limit
 		r := e.post(t, e.tokA, reqBody(fmt.Sprintf("req-0000000%d", i), "50000000", destA))
 		if r.body["verdict"] != "APPROVE" {
 			t.Fatalf("%d: %s", i, r.raw)
 		}
 	}
-	r := e.post(t, e.tokB, reqBody("req-00000005", "1", destA)) // 1 micro-USD a mais, outro agente
+	r := e.post(t, e.tokB, reqBody("req-00000005", "1", destA)) // 1 micro-USD more, another agent
 	reasons, _ := r.body["reasons"].([]any)
 	if r.body["verdict"] != "BLOCK" || len(reasons) != 1 || reasons[0] != "LIMIT_DAILY_EXCEEDED" {
-		t.Fatalf("o limite e da carteira, nao do agente: %s", r.raw)
+		t.Fatalf("the limit belongs to the wallet, not to the agent: %s", r.raw)
 	}
-	// Recusa nao conta como gasto: ainda cabe 0 e continua bloqueado, mas a janela anda.
+	// A refusal does not count as spend: 0 still fits and it stays blocked, but the window moves.
 	e.clk.Add(24*time.Hour + time.Second)
 	if r := e.post(t, e.tokA, reqBody("req-00000006", "50000000", destA)); r.body["verdict"] != "APPROVE" {
-		t.Fatalf("depois de 24 h a janela libera: %s", r.raw)
+		t.Fatalf("after 24 h the window frees up: %s", r.raw)
 	}
 }
 
-func TestJanelaDiariaFronteira(t *testing.T) {
+func TestDailyWindowBoundary(t *testing.T) {
 	e := newEnv(t)
 	for i := 1; i <= 4; i++ {
 		e.post(t, e.tokA, reqBody(fmt.Sprintf("req-0000000%d", i), "50000000", destA))
 	}
-	e.clk.Add(24 * time.Hour) // as decisoes tem exatamente 24 h: ainda contam
+	e.clk.Add(24 * time.Hour) // the decisions are exactly 24 h old: they still count
 	if r := e.post(t, e.tokA, reqBody("req-00000009", "1", destA)); r.body["verdict"] != "BLOCK" {
-		t.Fatalf("decisao com exatamente 24 h ainda conta: %s", r.raw)
+		t.Fatalf("a decision exactly 24 h old still counts: %s", r.raw)
 	}
 }
 
-func TestBloqueioNaoContaComoGasto(t *testing.T) {
+func TestBlockDoesNotCountAsSpend(t *testing.T) {
 	e := newEnv(t)
-	for i := 1; i <= 5; i++ { // acima do limite por operacao: todas BLOCK
+	for i := 1; i <= 5; i++ { // above the per-operation limit: all BLOCK
 		e.post(t, e.tokA, reqBody(fmt.Sprintf("req-0000000%d", i), "60000000", destA))
 	}
 	if r := e.post(t, e.tokA, reqBody("req-00000009", "50000000", destA)); r.body["verdict"] != "APPROVE" {
-		t.Fatalf("BLOCK nao pode consumir o limite: %s", r.raw)
+		t.Fatalf("BLOCK cannot consume the limit: %s", r.raw)
 	}
 }
 
-// ---------- idempotencia ----------
+// ---------- idempotency ----------
 
-func TestIdRepetidoDevolveADecisaoOriginal(t *testing.T) {
+func TestRepeatedIdReturnsTheOriginalDecision(t *testing.T) {
 	e := newEnv(t)
 	body := reqBody("req-00000001", "10000000", destA)
 	a := e.post(t, e.tokA, body)
-	e.clk.Add(10 * time.Minute) // mesmo vencida a validade, a resposta e a original
-	e.quotes.err = errors.New("Coingecko fora")
+	e.clk.Add(10 * time.Minute) // even with the validity expired, the response is the original one
+	e.quotes.err = errors.New("Coingecko down")
 	b := e.post(t, e.tokA, body)
 	if b.code != 200 || b.body["duplicate"] != true || b.body["verdict"] != "APPROVE" {
-		t.Fatalf("repeticao: %d %s", b.code, b.raw)
+		t.Fatalf("repeat: %d %s", b.code, b.raw)
 	}
 	for _, k := range []string{"decision_id", "evidence_hash", "expires_at", "value_usd", "verdict", "request_id"} {
 		if a.body[k] != b.body[k] {
-			t.Errorf("%s diverge: %v x %v", k, a.body[k], b.body[k])
+			t.Errorf("%s diverges: %v x %v", k, a.body[k], b.body[k])
 		}
 	}
 	if e.quotes.calls.Load() != 1 {
-		t.Errorf("repeticao nao pode reconsultar a Coingecko: %d chamadas", e.quotes.calls.Load())
+		t.Errorf("a repeat cannot query Coingecko again: %d calls", e.quotes.calls.Load())
 	}
 	if all, _ := e.st.ListEvidence(context.Background()); len(all) != 1 {
-		t.Errorf("repeticao nao grava de novo: %d", len(all))
+		t.Errorf("a repeat does not store again: %d", len(all))
 	}
 }
 
-func TestIdRepetidoComOutraIntencaoEConflito(t *testing.T) {
+func TestRepeatedIdWithAnotherIntentIsAConflict(t *testing.T) {
 	e := newEnv(t)
 	e.post(t, e.tokA, reqBody("req-00000001", "10000000", destA))
-	for nome, body := range map[string]string{
-		"outra quantidade": reqBody("req-00000001", "20000000", destA),
-		"outro destino":    reqBody("req-00000001", "10000000", destB),
-		"outro ativo":      `{"request_id":"req-00000001","asset":"SOL","amount":"10000000","destination":"` + destA + `"}`,
+	for name, body := range map[string]string{
+		"another amount":      reqBody("req-00000001", "20000000", destA),
+		"another destination": reqBody("req-00000001", "10000000", destB),
+		"another asset":       `{"request_id":"req-00000001","asset":"SOL","amount":"10000000","destination":"` + destA + `"}`,
 	} {
 		r := e.post(t, e.tokA, body)
 		if r.code != 409 || r.body["error"] != "request_id_reused_with_different_intent" {
-			t.Errorf("%s: %d %s", nome, r.code, r.raw)
+			t.Errorf("%s: %d %s", name, r.code, r.raw)
 		}
 	}
 }
 
-func TestMesmoIdEmAgentesDiferentesSaoIndependentes(t *testing.T) {
+func TestSameIdOnDifferentAgentsIsIndependent(t *testing.T) {
 	e := newEnv(t)
 	a := e.post(t, e.tokA, reqBody("req-00000001", "10000000", destA))
 	b := e.post(t, e.tokB, reqBody("req-00000001", "10000000", destA))
 	if a.body["decision_id"] == b.body["decision_id"] || b.body["duplicate"] != false {
-		t.Errorf("agentes distintos nao podem colidir: %s | %s", a.raw, b.raw)
+		t.Errorf("distinct agents cannot collide: %s | %s", a.raw, b.raw)
 	}
 }
 
-func TestBloqueioTambemEhIdempotente(t *testing.T) {
+func TestBlockIsAlsoIdempotent(t *testing.T) {
 	e := newEnv(t)
 	body := reqBody("req-00000001", "99000000", destA)
 	a := e.post(t, e.tokA, body)
@@ -577,9 +577,9 @@ func TestBloqueioTambemEhIdempotente(t *testing.T) {
 	}
 }
 
-// ---------- concorrencia ----------
+// ---------- concurrency ----------
 
-func TestDuplicatasSimultaneasAvaliamUmaVez(t *testing.T) {
+func TestSimultaneousDuplicatesEvaluateOnce(t *testing.T) {
 	e := newEnv(t)
 	e.quotes.delay = 50 * time.Millisecond
 	body := reqBody("req-00000001", "10000000", destA)
@@ -608,15 +608,15 @@ func TestDuplicatasSimultaneasAvaliamUmaVez(t *testing.T) {
 		if first == "" {
 			first = h
 		} else if h != first {
-			t.Fatal("hashes diferentes para o mesmo id")
+			t.Fatal("different hashes for the same id")
 		}
 	}
 	if originals.Load() != 1 || e.quotes.calls.Load() != 1 {
-		t.Errorf("originais=%d consultas=%d, esperado 1 e 1", originals.Load(), e.quotes.calls.Load())
+		t.Errorf("originals=%d queries=%d, expected 1 and 1", originals.Load(), e.quotes.calls.Load())
 	}
 }
 
-func TestAprovacoesSimultaneasNaoPassamDoLimiteDiario(t *testing.T) {
+func TestSimultaneousApprovalsDoNotExceedTheDailyLimit(t *testing.T) {
 	e := newEnv(t)
 	e.quotes.delay = 5 * time.Millisecond
 	var wg sync.WaitGroup
@@ -637,19 +637,19 @@ func TestAprovacoesSimultaneasNaoPassamDoLimiteDiario(t *testing.T) {
 	}
 	wg.Wait()
 	if approved.Load() != 4 {
-		t.Fatalf("limite diario de 200 USD com pedidos de 50: esperava 4 aprovacoes, vieram %d", approved.Load())
+		t.Fatalf("daily limit of 200 USD with requests of 50: expected 4 approvals, got %d", approved.Load())
 	}
 	recs, _ := e.st.ListEvidenceByTypeSince(context.Background(), policy.TypeDecision, t0.Add(-time.Hour))
 	if len(recs) != 40 {
-		t.Errorf("toda decisao gravada: %d", len(recs))
+		t.Errorf("every decision stored: %d", len(recs))
 	}
 }
 
-// ---------- segredos ----------
+// ---------- secrets ----------
 
-func TestTokenNuncaApareceEmLogNemEmResposta(t *testing.T) {
+func TestTokenNeverAppearsInLogOrResponse(t *testing.T) {
 	e := newEnv(t)
-	e.quotes.err = errors.New("falha")
+	e.quotes.err = errors.New("failure")
 	var all strings.Builder
 	for i, tok := range []string{e.tokA, e.tokB, "cbt_" + strings.Repeat("9", 64), ""} {
 		r := e.post(t, tok, reqBody(fmt.Sprintf("req-0000000%d", i), "1000000", destA))
@@ -658,25 +658,25 @@ func TestTokenNuncaApareceEmLogNemEmResposta(t *testing.T) {
 	all.WriteString(e.logs.String())
 	for _, tok := range []string{e.tokA, e.tokB, HashToken(e.tokA), HashToken(e.tokB)} {
 		if strings.Contains(all.String(), tok) {
-			t.Fatal("token ou hash de token apareceu em log/resposta")
+			t.Fatal("token or token hash appeared in log/response")
 		}
 	}
 	if e.logs.Len() == 0 {
-		t.Error("o log deveria registrar as decisoes (sem segredos)")
+		t.Error("the log should record the decisions (without secrets)")
 	}
 }
 
-func TestNewExigeDependencias(t *testing.T) {
+func TestNewRequiresDependencies(t *testing.T) {
 	if _, err := New(Config{}); err == nil {
-		t.Fatal("esperava erro")
+		t.Fatal("expected an error")
 	}
 }
 
-func TestServerTemTimeouts(t *testing.T) {
+func TestServerHasTimeouts(t *testing.T) {
 	e := newEnv(t)
 	s := e.h.Server("127.0.0.1:0")
 	if s.ReadHeaderTimeout == 0 || s.ReadTimeout == 0 || s.WriteTimeout == 0 || s.MaxHeaderBytes == 0 {
-		t.Errorf("servidor sem limites: %+v", s)
+		t.Errorf("server without limits: %+v", s)
 	}
 }
 

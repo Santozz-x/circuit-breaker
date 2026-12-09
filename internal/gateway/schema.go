@@ -11,8 +11,8 @@ import (
 	"circuitbreaker/internal/market"
 )
 
-// maxAmount e o maior inteiro seguro de um numero JSON (2^53-1), o mesmo teto
-// da evidencia.
+// maxAmount is the largest safe integer of a JSON number (2^53-1), the same
+// ceiling as the evidence.
 const maxAmount = 1<<53 - 1
 
 var (
@@ -21,8 +21,8 @@ var (
 	amountRe    = regexp.MustCompile(`^[1-9][0-9]{0,15}$`)
 )
 
-// Request e a solicitacao ja validada. Nao ha campo de texto livre: cada campo
-// tem formato fechado. O agente NAO vem no corpo; vem do token.
+// Request is the already validated request. There is no free-text field: every
+// field has a closed format. The agent is NOT in the body; it comes from the token.
 type Request struct {
 	RequestID   string
 	Asset       string
@@ -30,7 +30,7 @@ type Request struct {
 	Destination string
 }
 
-// schemaError diz qual campo falhou e por que, sem repetir o valor recebido.
+// schemaError says which field failed and why, without repeating the received value.
 type schemaError struct {
 	Field string
 	Code  string
@@ -40,8 +40,8 @@ func (e *schemaError) Error() string { return e.Field + ": " + e.Code }
 
 var fields = []string{"request_id", "asset", "amount", "destination"}
 
-// parseRequest le o corpo em modo estrito: um unico objeto JSON, sem chave
-// repetida, sem campo extra, todos os campos string e presentes.
+// parseRequest reads the body in strict mode: a single JSON object, no
+// repeated key, no extra field, all fields present and all strings.
 func parseRequest(body []byte) (*Request, *schemaError) {
 	dec := json.NewDecoder(bytes.NewReader(body))
 	tok, err := dec.Token()
@@ -74,7 +74,7 @@ func parseRequest(body []byte) (*Request, *schemaError) {
 		}
 		vals[key] = s
 	}
-	if _, err := dec.Token(); err != nil { // fecha o objeto
+	if _, err := dec.Token(); err != nil { // closes the object
 		return nil, &schemaError{"body", "not_json"}
 	}
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {

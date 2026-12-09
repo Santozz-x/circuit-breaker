@@ -6,14 +6,13 @@ import (
 	"time"
 )
 
-// DefaultRatePerMinute e o limite por agente quando a configuracao nao diz.
+// DefaultRatePerMinute is the per-agent limit when the configuration says nothing.
 const DefaultRatePerMinute = 60
 
-// limiter e um balde de fichas por agente. Protege a cota da Coingecko (que e
-// compartilhada por todos os agentes) e o tempo do lock global de decisao: um
-// agente com defeito, ou malicioso, nao pode esgotar a cota dos outros.
-// So agentes autenticados chegam aqui, entao o mapa tem no maximo um balde por
-// agente cadastrado.
+// limiter is a token bucket per agent. It protects the Coingecko quota (which
+// is shared by all agents) and the time of the global decision lock: a faulty
+// or malicious agent cannot exhaust the quota of the others. Only authenticated
+// agents get here, so the map has at most one bucket per registered agent.
 type limiter struct {
 	mu      sync.Mutex
 	perMin  float64
@@ -32,7 +31,7 @@ func newLimiter(perMinute int) *limiter {
 	return &limiter{perMin: float64(perMinute), buckets: map[string]*bucket{}}
 }
 
-// allow gasta uma ficha. Se nao ha, devolve quanto falta para a proxima.
+// allow spends a token. If there is none, it returns how long until the next one.
 func (l *limiter) allow(agent string, now time.Time) (ok bool, retryAfter time.Duration) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -49,6 +48,6 @@ func (l *limiter) allow(agent string, now time.Time) (ok bool, retryAfter time.D
 		b.tokens--
 		return true, 0
 	}
-	need := (1 - b.tokens) * 60 / l.perMin // segundos ate haver uma ficha
+	need := (1 - b.tokens) * 60 / l.perMin // seconds until there is a token
 	return false, time.Duration(math.Ceil(need)) * time.Second
 }

@@ -1,6 +1,7 @@
-// Package gateway e a porta de entrada: autentica o agente, valida a
-// solicitacao com schema estrito, aplica a politica e grava a decisao como
-// evidencia. Ele nunca executa nada: quem assina e outro processo (T5).
+// Package gateway is the entry point: it authenticates the agent, validates
+// the request with a strict schema, applies the policy and records the
+// decision as evidence. It never executes anything: signing belongs to another
+// process (T5).
 package gateway
 
 import (
@@ -18,8 +19,8 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// ErrAgentsInvalid: o cadastro de agentes e invalido. A subida deve falhar.
-var ErrAgentsInvalid = errors.New("gateway: cadastro de agentes invalido")
+// ErrAgentsInvalid: the agent registry is invalid. The start must fail.
+var ErrAgentsInvalid = errors.New("gateway: invalid agent registry")
 
 const tokenPrefix = "cbt_"
 
@@ -41,10 +42,10 @@ type agent struct {
 	hash [32]byte
 }
 
-// Agents e o cadastro. Guarda so o hash do token, nunca o token.
+// Agents is the registry. It stores only the token hash, never the token.
 type Agents struct{ list []agent }
 
-// LoadAgents le e valida o arquivo de cadastro.
+// LoadAgents reads and validates the registry file.
 func LoadAgents(path string) (*Agents, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -56,13 +57,13 @@ func LoadAgents(path string) (*Agents, error) {
 		return nil, fmt.Errorf("%w: %v", ErrAgentsInvalid, err)
 	}
 	if len(data) > 64<<10 {
-		return nil, fmt.Errorf("%w: arquivo grande demais", ErrAgentsInvalid)
+		return nil, fmt.Errorf("%w: file too large", ErrAgentsInvalid)
 	}
 	return ParseAgents(data)
 }
 
-// ParseAgents valida em modo estrito (campo desconhecido, chave duplicada,
-// id repetido, hash mal formado).
+// ParseAgents validates in strict mode (unknown field, duplicate key,
+// repeated id, malformed hash).
 func ParseAgents(data []byte) (*Agents, error) {
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
@@ -72,28 +73,28 @@ func ParseAgents(data []byte) (*Agents, error) {
 	}
 	var extra any
 	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
-		return nil, fmt.Errorf("%w: so um documento YAML e permitido", ErrAgentsInvalid)
+		return nil, fmt.Errorf("%w: only one YAML document is allowed", ErrAgentsInvalid)
 	}
 	if f.SchemaVersion != 1 {
-		return nil, fmt.Errorf("%w: schema_version %d nao suportada", ErrAgentsInvalid, f.SchemaVersion)
+		return nil, fmt.Errorf("%w: schema_version %d not supported", ErrAgentsInvalid, f.SchemaVersion)
 	}
 	if len(f.Agents) == 0 {
-		return nil, fmt.Errorf("%w: nenhum agente", ErrAgentsInvalid)
+		return nil, fmt.Errorf("%w: no agents", ErrAgentsInvalid)
 	}
 	a := &Agents{}
 	seenID, seenHash := map[string]bool{}, map[string]bool{}
 	for i, e := range f.Agents {
 		if !agentIDRe.MatchString(e.ID) {
-			return nil, fmt.Errorf("%w: agente %d: id deve casar [a-z0-9][a-z0-9-]{0,31}", ErrAgentsInvalid, i)
+			return nil, fmt.Errorf("%w: agent %d: id must match [a-z0-9][a-z0-9-]{0,31}", ErrAgentsInvalid, i)
 		}
 		if !hashRe.MatchString(e.TokenSHA256) {
-			return nil, fmt.Errorf("%w: agente %q: token_sha256 deve ter 64 hex minusculos (guarde o hash, nunca o token)", ErrAgentsInvalid, e.ID)
+			return nil, fmt.Errorf("%w: agent %q: token_sha256 must be 64 lowercase hex characters (store the hash, never the token)", ErrAgentsInvalid, e.ID)
 		}
 		if seenID[e.ID] {
-			return nil, fmt.Errorf("%w: id %q repetido", ErrAgentsInvalid, e.ID)
+			return nil, fmt.Errorf("%w: id %q repeated", ErrAgentsInvalid, e.ID)
 		}
 		if seenHash[e.TokenSHA256] {
-			return nil, fmt.Errorf("%w: agente %q: hash de token repetido", ErrAgentsInvalid, e.ID)
+			return nil, fmt.Errorf("%w: agent %q: token hash repeated", ErrAgentsInvalid, e.ID)
 		}
 		seenID[e.ID], seenHash[e.TokenSHA256] = true, true
 		raw, _ := hex.DecodeString(e.TokenSHA256)
@@ -105,9 +106,9 @@ func ParseAgents(data []byte) (*Agents, error) {
 	return a, nil
 }
 
-// Authenticate devolve o agente dono do token. A comparacao percorre todos os
-// agentes em tempo constante: o tempo de resposta nao diz quantos bytes do
-// hash bateram nem qual agente foi quase achado.
+// Authenticate returns the agent that owns the token. The comparison walks all
+// agents in constant time: the response time does not reveal how many bytes of
+// the hash matched or which agent was nearly found.
 func (a *Agents) Authenticate(token string) (string, bool) {
 	if a == nil || token == "" || len(token) > 256 {
 		return "", false
@@ -125,15 +126,15 @@ func (a *Agents) Authenticate(token string) (string, bool) {
 	return found, match == 1
 }
 
-// HashToken devolve o SHA-256 (hex) do token. Tokens tem 256 bits de entropia,
-// entao um hash rapido basta (nao ha senha humana para adivinhar).
+// HashToken returns the SHA-256 (hex) of the token. Tokens have 256 bits of
+// entropy, so a fast hash is enough (there is no human password to guess).
 func HashToken(token string) string {
 	h := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(h[:])
 }
 
-// GenerateToken cria um token novo (256 bits aleatorios) e o hash que vai no
-// cadastro. O token so existe na tela de quem o gerou.
+// GenerateToken creates a new token (256 random bits) and the hash that goes
+// into the registry. The token only exists on the screen of whoever generated it.
 func GenerateToken() (token, hash string, err error) {
 	var b [32]byte
 	if _, err := rand.Read(b[:]); err != nil {
