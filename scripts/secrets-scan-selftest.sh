@@ -23,6 +23,10 @@ case_ "URL with key"            'u = https://rpc.example.invalid/x?foo=1&key=abc
 case_ "URL with token"          'u = https://h.invalid/x?token=abcdef1234567890' catch  # secrets-scan:allow
 case_ "keypair as JSON" "[$(seq -s, 1 64)]" catch  # secrets-scan:allow
 case_ "secret assignment"       'COINGECKO_API_KEY=abcdefghijklmnopqrstuvwxyz' catch  # secrets-scan:allow
+# A binary file (here: NUL and invalid UTF-8 around the key) is scanned too.
+printf 'db\000\377\376 CG-abcdefghijklmnopqrstuvwx \000\377\n' > blob.bin; git add -f blob.bin  # secrets-scan:allow
+if "$here/secrets-scan.sh" >/dev/null 2>&1; then echo "FAILED: key inside a binary file (expected catch, got pass)"; fail=1; fi
+git rm -q --cached -f blob.bin; rm -f blob.bin
 case_ "PEM private key"         '-----BEGIN PRIVATE KEY-----' catch  # secrets-scan:allow
 case_ "marker does not count outside tests" 'x = CG-abcdefghijklmnopqrstuvwx  secrets-scan:allow' catch  # secrets-scan:allow
 case_ "ordinary public URL"     'see https://api.devnet.solana.com and https://github.com/org/repo' pass  # secrets-scan:allow

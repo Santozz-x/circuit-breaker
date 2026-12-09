@@ -30,16 +30,17 @@ for f in "${files[@]}"; do
   if [[ "$f" =~ $bad_name ]] && [[ "$f" != *".env.example" ]]; then
     echo "$f:0:forbidden-file-name"; found=1; continue
   fi
-  if [ "$mode" = "staged" ]; then content=$(git show ":$f" 2>/dev/null) || continue
-  else content=$(cat -- "$f" 2>/dev/null) || continue; fi
-  # skip binary files
-  printf '%s' "$content" | head -c 4096 | grep -qP '\x00' && continue
-  if [[ "$f" =~ $allow_ok ]]; then scan_in=$(printf '%s\n' "$content" | sed 's/.*secrets-scan:allow.*//')
+  # Binary files are scanned like any other (a database can carry a key). NUL
+  # bytes become spaces, and grep runs with -a in the C locale: otherwise it
+  # reports "binary file matches" without a line number and the match is lost.
+  if [ "$mode" = "staged" ]; then content=$(git show ":$f" 2>/dev/null | tr '\000' ' ') || continue
+  else content=$(tr '\000' ' ' < "$f" 2>/dev/null) || continue; fi
+  if [[ "$f" =~ $allow_ok ]]; then scan_in=$(printf '%s\n' "$content" | LC_ALL=C sed 's/.*secrets-scan:allow.*//')
   else scan_in="$content"; fi
   for r in "${!RULES[@]}"; do
     while IFS= read -r ln; do
       [ -n "$ln" ] && { echo "$f:$ln:$r"; found=1; }
-    done < <(printf '%s\n' "$scan_in" | grep -nP -e "${RULES[$r]}" | cut -d: -f1)
+    done < <(printf '%s\n' "$scan_in" | LC_ALL=C grep -anP -e "${RULES[$r]}" | cut -d: -f1)
   done
 done
 if [ "$found" -ne 0 ]; then
