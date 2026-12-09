@@ -12,27 +12,27 @@ import (
 	"time"
 )
 
-// SchemaVersion e a versao atual do schema do registro.
+// SchemaVersion is the current version of the record schema.
 const SchemaVersion = 1
 
 const timeLayout = "2006-01-02T15:04:05.000Z"
 
 var (
-	// ErrHashMismatch: o hash guardado nao e o hash do conteudo.
-	ErrHashMismatch = errors.New("evidence: hash do registro nao confere")
-	// ErrNotCanonical: os bytes recebidos nao sao a forma canonica do registro.
-	ErrNotCanonical = errors.New("evidence: registro nao esta na forma canonica")
-	// ErrSchema: schema ou campos invalidos.
-	ErrSchema = errors.New("evidence: schema invalido")
+	// ErrHashMismatch: the stored hash is not the hash of the content.
+	ErrHashMismatch = errors.New("evidence: record hash does not match")
+	// ErrNotCanonical: the received bytes are not the canonical form of the record.
+	ErrNotCanonical = errors.New("evidence: record is not in canonical form")
+	// ErrSchema: invalid schema or fields.
+	ErrSchema = errors.New("evidence: invalid schema")
 )
 
 var hexHash = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
-// Record e um registro de evidencia (schema v1).
+// Record is an evidence record (schema v1).
 //
-// O hash e o SHA-256 da forma canonica de todos os campos, exceto o proprio
-// Hash. PrevHash fica vazio ate o encadeamento (T2.7) ser ligado; o campo ja
-// existe para o schema nao mudar depois.
+// The hash is the SHA-256 of the canonical form of every field except Hash
+// itself. PrevHash stays empty until chaining (T2.7) is wired in; the field
+// already exists so the schema does not change later.
 type Record struct {
 	SchemaVersion int            `json:"schema_version"`
 	ID            string         `json:"id"`
@@ -43,14 +43,14 @@ type Record struct {
 	Hash          string         `json:"hash"`
 }
 
-// New cria e sela um registro. O corpo so aceita os tipos de Canonical
-// (sem numeros nao inteiros).
+// New creates and seals a record. The body only accepts the types of Canonical
+// (no non-integer numbers).
 func New(id, typ string, at time.Time, prevHash string, body map[string]any) (*Record, error) {
 	if id == "" || typ == "" {
-		return nil, fmt.Errorf("%w: id e type sao obrigatorios", ErrSchema)
+		return nil, fmt.Errorf("%w: id and type are required", ErrSchema)
 	}
 	if prevHash != "" && !hexHash.MatchString(prevHash) {
-		return nil, fmt.Errorf("%w: prev_hash deve ser vazio ou 64 hex minusculos", ErrSchema)
+		return nil, fmt.Errorf("%w: prev_hash must be empty or 64 lowercase hex characters", ErrSchema)
 	}
 	if body == nil {
 		body = map[string]any{}
@@ -84,8 +84,8 @@ func (r *Record) asMap(withHash bool) map[string]any {
 	return m
 }
 
-// ComputeHash devolve o SHA-256 (hex minusculo) da forma canonica do registro
-// sem o campo hash.
+// ComputeHash returns the SHA-256 (lowercase hex) of the canonical form of the
+// record without the hash field.
 func (r *Record) ComputeHash() (string, error) {
 	canon, err := Canonical(r.asMap(false))
 	if err != nil {
@@ -95,7 +95,7 @@ func (r *Record) ComputeHash() (string, error) {
 	return hex.EncodeToString(sum[:]), nil
 }
 
-// Seal calcula o hash e o grava no registro.
+// Seal computes the hash and stores it in the record.
 func (r *Record) Seal() error {
 	h, err := r.ComputeHash()
 	if err != nil {
@@ -105,7 +105,7 @@ func (r *Record) Seal() error {
 	return nil
 }
 
-// Verify recalcula o hash e compara com o guardado.
+// Verify recomputes the hash and compares it with the stored one.
 func (r *Record) Verify() error {
 	h, err := r.ComputeHash()
 	if err != nil {
@@ -117,15 +117,15 @@ func (r *Record) Verify() error {
 	return nil
 }
 
-// MarshalCanonical devolve a forma canonica completa (com o hash). E essa a
-// forma que vai para o banco e para a ancora.
+// MarshalCanonical returns the full canonical form (with the hash). This is
+// the form that goes to the database and to the anchor.
 func (r *Record) MarshalCanonical() ([]byte, error) {
 	return Canonical(r.asMap(true))
 }
 
-// Parse le um registro da sua forma canonica. E estrito de proposito: campo
-// desconhecido, versao de schema diferente e qualquer byte fora da forma
-// canonica sao erros. Parse nao verifica o hash; use Verify, ou ParseAndVerify.
+// Parse reads a record from its canonical form. It is strict on purpose: an
+// unknown field, a different schema version and any byte outside the canonical
+// form are errors. Parse does not verify the hash; use Verify or ParseAndVerify.
 func Parse(data []byte) (*Record, error) {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.UseNumber()
@@ -135,22 +135,22 @@ func Parse(data []byte) (*Record, error) {
 		return nil, fmt.Errorf("%w: %v", ErrSchema, err)
 	}
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		return nil, fmt.Errorf("%w: conteudo apos o registro", ErrSchema)
+		return nil, fmt.Errorf("%w: content after the record", ErrSchema)
 	}
 	if r.SchemaVersion != SchemaVersion {
-		return nil, fmt.Errorf("%w: schema_version %d nao suportada", ErrSchema, r.SchemaVersion)
+		return nil, fmt.Errorf("%w: schema_version %d not supported", ErrSchema, r.SchemaVersion)
 	}
 	if r.ID == "" || r.Type == "" || r.Body == nil {
-		return nil, fmt.Errorf("%w: id, type e body sao obrigatorios", ErrSchema)
+		return nil, fmt.Errorf("%w: id, type and body are required", ErrSchema)
 	}
 	if _, err := time.Parse(timeLayout, r.CreatedAt); err != nil {
-		return nil, fmt.Errorf("%w: created_at invalido", ErrSchema)
+		return nil, fmt.Errorf("%w: invalid created_at", ErrSchema)
 	}
 	if r.PrevHash != "" && !hexHash.MatchString(r.PrevHash) {
-		return nil, fmt.Errorf("%w: prev_hash invalido", ErrSchema)
+		return nil, fmt.Errorf("%w: invalid prev_hash", ErrSchema)
 	}
 	if !hexHash.MatchString(r.Hash) {
-		return nil, fmt.Errorf("%w: hash invalido", ErrSchema)
+		return nil, fmt.Errorf("%w: invalid hash", ErrSchema)
 	}
 	canon, err := r.MarshalCanonical()
 	if err != nil {
@@ -162,7 +162,7 @@ func Parse(data []byte) (*Record, error) {
 	return &r, nil
 }
 
-// ParseAndVerify faz Parse e Verify.
+// ParseAndVerify does Parse and Verify.
 func ParseAndVerify(data []byte) (*Record, error) {
 	r, err := Parse(data)
 	if err != nil {

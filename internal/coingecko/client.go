@@ -1,6 +1,6 @@
-// Package coingecko e o cliente REST da Coingecko e o registro bruto de cada
-// chamada. Tudo que o resto do sistema sabe sobre preco vem daqui, e cada
-// resposta e guardada byte a byte com o seu SHA-256.
+// Package coingecko is the Coingecko REST client and the raw record of every
+// call. Everything the rest of the system knows about prices comes from here,
+// and every response is stored byte for byte with its SHA-256.
 package coingecko
 
 import (
@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	// KeyHeader e o header de autenticacao do plano Pro/Analyst.
+	// KeyHeader is the authentication header of the Pro/Analyst plan.
 	KeyHeader = "x-cg-pro-api-key"
 
 	defaultBaseURL    = "https://pro-api.coingecko.com/api/v3"
@@ -30,29 +30,29 @@ const (
 	maxBodyBytes      = 8 << 20
 )
 
-// ErrMissingKey: o cliente nao sobe sem chave.
-var ErrMissingKey = errors.New("coingecko: chave de API ausente")
+// ErrMissingKey: the client does not start without a key.
+var ErrMissingKey = errors.New("coingecko: API key missing")
 
-// ErrBadBaseURL: a URL base nao e um destino seguro para a chave.
-var ErrBadBaseURL = errors.New("coingecko: BaseURL recusada")
+// ErrBadBaseURL: the base URL is not a safe destination for the key.
+var ErrBadBaseURL = errors.New("coingecko: BaseURL rejected")
 
-// ErrRedirect: o servidor tentou redirecionar; o cliente nunca segue
-// redirecionamento, porque o header da chave iria junto para o destino.
-var ErrRedirect = errors.New("coingecko: redirecionamento recusado")
+// ErrRedirect: the server tried to redirect; the client never follows
+// redirects, because the key header would go along to the destination.
+var ErrRedirect = errors.New("coingecko: redirect refused")
 
-// allowedHosts sao os unicos hosts remotos que recebem a chave.
+// allowedHosts are the only remote hosts that receive the key.
 var allowedHosts = map[string]bool{"pro-api.coingecko.com": true}
 
-// checkBaseURL so aceita https para um host da lista; http so em loopback
-// (testes locais). Recusa usuario/senha, query e fragmento na URL, para a
-// chave nunca viajar nem ser logada dentro dela.
+// checkBaseURL only accepts https for a listed host; http only on loopback
+// (local tests). It refuses user/password, query and fragment in the URL, so
+// the key never travels or gets logged inside it.
 func checkBaseURL(raw string) error {
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" {
-		return fmt.Errorf("%w: URL invalida", ErrBadBaseURL)
+		return fmt.Errorf("%w: invalid URL", ErrBadBaseURL)
 	}
 	if u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return fmt.Errorf("%w: sem credenciais, query ou fragmento na URL", ErrBadBaseURL)
+		return fmt.Errorf("%w: no credentials, query or fragment allowed in the URL", ErrBadBaseURL)
 	}
 	host := u.Hostname()
 	loopback := host == "localhost" || host == "127.0.0.1" || host == "::1"
@@ -62,11 +62,11 @@ func checkBaseURL(raw string) error {
 	case u.Scheme == "https" && allowedHosts[host]:
 		return nil
 	}
-	return fmt.Errorf("%w: so https para hosts conhecidos da Coingecko (ou loopback em teste)", ErrBadBaseURL)
+	return fmt.Errorf("%w: https only, for known Coingecko hosts (or loopback in tests)", ErrBadBaseURL)
 }
 
-// HTTPError e devolvido quando a resposta final nao e 2xx. Nunca carrega a
-// chave: so o status, o endpoint e um trecho do corpo.
+// HTTPError is returned when the final response is not 2xx. It never carries
+// the key: only the status, the endpoint and a snippet of the body.
 type HTTPError struct {
 	Endpoint string
 	Status   int
@@ -75,11 +75,11 @@ type HTTPError struct {
 }
 
 func (e *HTTPError) Error() string {
-	return fmt.Sprintf("coingecko: %s respondeu HTTP %d apos %d tentativa(s): %s", e.Endpoint, e.Status, e.Attempts, e.Snippet)
+	return fmt.Sprintf("coingecko: %s answered HTTP %d after %d attempt(s): %s", e.Endpoint, e.Status, e.Attempts, e.Snippet)
 }
 
-// CallRecord e o registro bruto de uma chamada (T1.2). Body sao os bytes
-// exatos recebidos; BodySHA256 e o hash deles. Params nao inclui a chave.
+// CallRecord is the raw record of a call (T1.2). Body is the exact bytes
+// received; BodySHA256 is their hash. Params does not include the key.
 type CallRecord struct {
 	ID         string
 	Endpoint   string
@@ -92,14 +92,14 @@ type CallRecord struct {
 	DurationMs int64
 }
 
-// Recorder recebe cada chamada concluida (inclusive as que falharam com
-// resposta HTTP). Se devolver erro, a chamada inteira falha: dado sem registro
-// nao pode ser usado como evidencia.
+// Recorder receives every completed call (including those that failed with an
+// HTTP response). If it returns an error the whole call fails: data without a
+// record cannot be used as evidence.
 type Recorder interface {
 	RecordCall(ctx context.Context, rec CallRecord) error
 }
 
-// Config configura o Client. Clock e Sleep existem para os testes.
+// Config configures the Client. Now and Sleep exist for the tests.
 type Config struct {
 	BaseURL    string
 	APIKey     string
@@ -111,14 +111,14 @@ type Config struct {
 	Sleep      func(ctx context.Context, d time.Duration) error
 }
 
-// Client e seguro para uso concorrente.
+// Client is safe for concurrent use.
 type Client struct {
 	cfg   Config
-	calls atomic.Int64 // chamadas HTTP enviadas (inclui tentativas repetidas)
+	calls atomic.Int64 // HTTP calls sent (includes retried attempts)
 	seq   atomic.Int64
 }
 
-// New valida a configuracao e devolve o cliente.
+// New validates the configuration and returns the client.
 func New(cfg Config) (*Client, error) {
 	if strings.TrimSpace(cfg.APIKey) == "" {
 		return nil, ErrMissingKey
@@ -133,7 +133,7 @@ func New(cfg Config) (*Client, error) {
 	if cfg.HTTPClient == nil {
 		cfg.HTTPClient = &http.Client{Timeout: 20 * time.Second}
 	} else {
-		hc := *cfg.HTTPClient // copia: nao mexe no cliente de quem chamou
+		hc := *cfg.HTTPClient // copy: do not touch the caller's client
 		cfg.HTTPClient = &hc
 	}
 	cfg.HTTPClient.CheckRedirect = func(*http.Request, []*http.Request) error { return ErrRedirect }
@@ -154,17 +154,17 @@ func New(cfg Config) (*Client, error) {
 	return &Client{cfg: cfg}, nil
 }
 
-// Calls devolve quantas requisicoes HTTP o cliente ja enviou (cada tentativa
-// conta, porque a cota da chave conta assim).
+// Calls returns how many HTTP requests the client has sent so far (every
+// attempt counts, because that is how the key quota counts).
 func (c *Client) Calls() int64 { return c.calls.Load() }
 
-// Get chama um endpoint (ex.: "/ping") com os parametros dados e devolve o
-// registro bruto. Em 429 e 5xx repete com backoff exponencial, respeitando
-// Retry-After. Em qualquer outro status nao 2xx devolve *HTTPError, mas o
-// registro tambem e gravado e devolvido.
+// Get calls an endpoint (e.g. "/ping") with the given parameters and returns
+// the raw record. On 429 and 5xx it retries with exponential backoff, honoring
+// Retry-After. On any other non-2xx status it returns *HTTPError, but the
+// record is also stored and returned.
 func (c *Client) Get(ctx context.Context, endpoint string, params map[string]string) (*CallRecord, error) {
 	if !strings.HasPrefix(endpoint, "/") {
-		return nil, fmt.Errorf("coingecko: endpoint deve comecar com /: %q", endpoint)
+		return nil, fmt.Errorf("coingecko: endpoint must start with /: %q", endpoint)
 	}
 	full := c.cfg.BaseURL + endpoint
 	if q := encodeParams(params); q != "" {
@@ -217,7 +217,7 @@ func (c *Client) Get(ctx context.Context, endpoint string, params map[string]str
 
 	if c.cfg.Recorder != nil {
 		if err := c.cfg.Recorder.RecordCall(ctx, *rec); err != nil {
-			return rec, fmt.Errorf("coingecko: registrar chamada %s: %w", rec.ID, err)
+			return rec, fmt.Errorf("coingecko: recording call %s: %w", rec.ID, err)
 		}
 	}
 	if rec.Status < 200 || rec.Status > 299 {
@@ -244,7 +244,7 @@ func (c *Client) do(ctx context.Context, full string) (body []byte, status int, 
 		return nil, 0, 0, err
 	}
 	if len(body) > maxBodyBytes {
-		return nil, 0, 0, fmt.Errorf("coingecko: resposta acima de %d bytes", maxBodyBytes)
+		return nil, 0, 0, fmt.Errorf("coingecko: response above %d bytes", maxBodyBytes)
 	}
 	if body == nil {
 		body = []byte{}
@@ -263,21 +263,21 @@ func (c *Client) delay(attempt int, retryAfter time.Duration) time.Duration {
 	return d
 }
 
-// redact tira a chave de qualquer erro (net/http inclui a URL, nao o header,
-// mas nao custa garantir).
+// redact strips the key from any error (net/http includes the URL, not the
+// header, but it costs nothing to be sure).
 func (c *Client) redact(err error) error {
 	if err == nil {
 		return nil
 	}
 	msg := err.Error()
 	if strings.Contains(msg, c.cfg.APIKey) {
-		return errors.New(strings.ReplaceAll(msg, c.cfg.APIKey, "[chave-removida]"))
+		return errors.New(strings.ReplaceAll(msg, c.cfg.APIKey, "[key-removed]"))
 	}
 	return err
 }
 
 func (c *Client) snippet(b []byte) string {
-	s := strings.ReplaceAll(string(b), c.cfg.APIKey, "[chave-removida]")
+	s := strings.ReplaceAll(string(b), c.cfg.APIKey, "[key-removed]")
 	s = strings.Join(strings.Fields(s), " ")
 	if len(s) > 200 {
 		s = s[:200] + "..."
@@ -341,10 +341,10 @@ func sleepCtx(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// ErrBodyHashMismatch: o corpo guardado nao bate com o SHA-256 registrado.
-var ErrBodyHashMismatch = errors.New("coingecko: hash do corpo bruto nao confere")
+// ErrBodyHashMismatch: the stored body does not match the recorded SHA-256.
+var ErrBodyHashMismatch = errors.New("coingecko: raw body hash does not match")
 
-// VerifyBody confere que Body ainda tem o hash registrado em BodySHA256.
+// VerifyBody checks that Body still has the hash recorded in BodySHA256.
 func (c *CallRecord) VerifyBody() error {
 	sum := sha256.Sum256(c.Body)
 	if hex.EncodeToString(sum[:]) != c.BodySHA256 {

@@ -1,5 +1,5 @@
-// Package evidence define o registro de evidencia, a sua serializacao
-// canonica e o hash que o torna verificavel.
+// Package evidence defines the evidence record, its canonical serialization
+// and the hash that makes it verifiable.
 package evidence
 
 import (
@@ -15,27 +15,27 @@ import (
 )
 
 var (
-	// ErrFloat: numero nao inteiro nao entra em evidencia. Valores decimais
-	// (precos, por exemplo) entram como string, como a propria Coingecko
-	// devolve nos endpoints onchain. Isso evita a ambiguidade de formatar
-	// ponto flutuante e mantem a serializacao igual em qualquer linguagem.
-	ErrFloat = errors.New("evidence: numero nao inteiro nao permitido (use string)")
-	// ErrIntRange: inteiro fora do intervalo seguro (2^53-1) de um numero JSON.
-	ErrIntRange = errors.New("evidence: inteiro fora do intervalo seguro de 2^53-1")
-	// ErrInvalidUTF8: string que nao e UTF-8 valido.
-	ErrInvalidUTF8 = errors.New("evidence: string nao e UTF-8 valido")
+	// ErrFloat: a non-integer number does not go into evidence. Decimal values
+	// (prices, for example) go in as strings, just as Coingecko itself returns
+	// them on the onchain endpoints. This avoids the ambiguity of formatting
+	// floating point and keeps the serialization identical in any language.
+	ErrFloat = errors.New("evidence: non-integer number not allowed (use a string)")
+	// ErrIntRange: integer outside the safe range (2^53-1) of a JSON number.
+	ErrIntRange = errors.New("evidence: integer outside the safe range of 2^53-1")
+	// ErrInvalidUTF8: a string that is not valid UTF-8.
+	ErrInvalidUTF8 = errors.New("evidence: string is not valid UTF-8")
 )
 
 const maxSafeInt = 1<<53 - 1
 
-// Canonical devolve a serializacao canonica de v, conforme o RFC 8785 (JCS):
-// sem espacos, chaves de objeto ordenadas por unidades de codigo UTF-16 e
-// strings escapadas pela regra do RFC. A unica restricao adicional do projeto
-// e a rejeicao de numeros nao inteiros (ver ErrFloat).
+// Canonical returns the canonical serialization of v, following RFC 8785 (JCS):
+// no whitespace, object keys sorted by UTF-16 code units and strings escaped
+// by the RFC rule. The project's only additional restriction is the rejection
+// of non-integer numbers (see ErrFloat).
 //
-// Tipos aceitos diretamente: nil, bool, string, inteiros, json.Number inteiro,
-// []any e map[string]any. Qualquer outro tipo (structs, []string etc.) passa
-// por encoding/json e e recanonicalizado.
+// Types accepted directly: nil, bool, string, integers, integer json.Number,
+// []any and map[string]any. Any other type (structs, []string etc.) goes
+// through encoding/json and is re-canonicalized.
 func Canonical(v any) ([]byte, error) {
 	var buf bytes.Buffer
 	if err := writeValue(&buf, v); err != nil {
@@ -96,13 +96,13 @@ func writeValue(buf *bytes.Buffer, v any) error {
 	default:
 		raw, err := json.Marshal(v)
 		if err != nil {
-			return fmt.Errorf("evidence: tipo %T nao serializavel: %w", v, err)
+			return fmt.Errorf("evidence: type %T is not serializable: %w", v, err)
 		}
 		dec := json.NewDecoder(bytes.NewReader(raw))
 		dec.UseNumber()
 		var generic any
 		if err := dec.Decode(&generic); err != nil {
-			return fmt.Errorf("evidence: recodificar %T: %w", v, err)
+			return fmt.Errorf("evidence: re-encoding %T: %w", v, err)
 		}
 		return writeValue(buf, generic)
 	}
@@ -163,8 +163,8 @@ func writeObject(buf *bytes.Buffer, m map[string]any) error {
 	return nil
 }
 
-// lessUTF16 compara por unidades de codigo UTF-16, como manda o RFC 8785.
-// A ordem difere da ordem por bytes UTF-8 para caracteres fora do plano basico.
+// lessUTF16 compares by UTF-16 code units, as RFC 8785 requires. The order
+// differs from UTF-8 byte order for characters outside the basic plane.
 func lessUTF16(a, b string) bool {
 	ua, ub := utf16.Encode([]rune(a)), utf16.Encode([]rune(b))
 	for i := 0; i < len(ua) && i < len(ub); i++ {
