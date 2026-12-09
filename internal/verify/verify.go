@@ -85,6 +85,8 @@ type Store interface {
 type Options struct {
 	Chain  anchor.Chain
 	Signer solana.PublicKey
+	// Executor, when set, is the only wallet allowed to have sent the transfer.
+	Executor solana.PublicKey
 }
 
 type run struct {
@@ -124,8 +126,9 @@ func Verify(ctx context.Context, st Store, id string, opt Options) Report {
 		r.checkDecision(ctx, st, rec)
 		r.checkAudit(ctx, st, rec)
 		r.checkAnalyst(ctx, st, rec)
+		r.checkExecution(ctx, st, rec, opt)
 	}
-	if rec.Type == "decision" || rec.Type == "policy_change" {
+	if rec.Type == "decision" || rec.Type == "policy_change" || rec.Type == anchor.TypeExecution {
 		r.checkAnchor(ctx, st, rec, opt)
 	}
 	return rep

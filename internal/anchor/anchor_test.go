@@ -287,7 +287,7 @@ func TestAnchorPendingInOrderAndStopsOnError(t *testing.T) {
 	f.record(t, "dec_a_req-00000001", "decision")
 	f.record(t, "dec_a_req-00000002", "decision")
 	f.record(t, "pol_0123456789abcdef", "policy_change")
-	f.record(t, "other_type_01", "execution") // not anchorable
+	f.record(t, "other_type_01", "note") // not anchorable
 	n, err := f.svc.AnchorPending(ctx)
 	if err != nil || n != 3 || f.chain.Sent != 3 {
 		t.Fatalf("n=%d sent=%d err=%v", n, f.chain.Sent, err)

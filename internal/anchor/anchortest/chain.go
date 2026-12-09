@@ -29,7 +29,9 @@ type Chain struct {
 	ConfirmAfter  int   // how many status queries return "unknown" before confirming
 	NeverConfirm  bool  // stays "processed" forever
 
-	Sent        int // transactions sent
+	Sent int // transactions sent
+	// Now stamps the block time of sent transactions; nil = a fixed instant.
+	Now         func() time.Time
 	StatusCalls int
 	polls       map[solana.Signature]int
 }
@@ -68,6 +70,9 @@ func (c *Chain) Send(_ context.Context, tx *solana.Transaction) (solana.Signatur
 	c.Sent++
 	c.slot++
 	t := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+	if c.Now != nil {
+		t = c.Now().UTC()
+	}
 	cp := *tx
 	c.txs[tx.Signatures[0]] = &anchor.TxInfo{Tx: &cp, Slot: c.slot, BlockTime: &t, Err: c.OnChainErr}
 	return tx.Signatures[0], nil

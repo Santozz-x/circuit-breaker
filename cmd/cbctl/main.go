@@ -175,6 +175,13 @@ func cmdVerify(ctx context.Context, args []string, getenv func(string) string, o
 		return exitIncomplete
 	}
 	opt := verify.Options{Signer: signer}
+	// Optional second trust root: the wallet that may have sent a transfer.
+	if v := strings.TrimSpace(getenv("CB_EXECUTOR_PUBKEY")); v != "" {
+		if opt.Executor, err = solana.PublicKeyFromBase58(v); err != nil {
+			fmt.Fprintln(errw, "error: invalid CB_EXECUTOR_PUBKEY")
+			return exitIncomplete
+		}
+	}
 	if !offline {
 		rpcURL := strings.TrimSpace(getenv("SOLANA_RPC_URL"))
 		if rpcURL == "" {
