@@ -58,6 +58,8 @@ type Evidence interface {
 	verify.Store
 	GetEvidence(ctx context.Context, id string) (*evidence.Record, error)
 	AppendEvidence(ctx context.Context, r *evidence.Record) error
+	LoadBreakerState(ctx context.Context, asset string) ([]byte, error)
+	SaveBreakerState(ctx context.Context, asset string, data []byte) error
 }
 
 // Limits are the executor's own, set apart from the policy.
@@ -238,6 +240,10 @@ func (e *Executor) Execute(ctx context.Context, id string) (*Result, error) {
 	from := e.Key.PublicKey()
 	if it.to.Equals(from) {
 		return nil, refuse("destination is the executor wallet itself")
+	}
+
+	if err := e.breakerAllows(ctx, rec); err != nil {
+		return nil, err
 	}
 
 	if err := e.Journal.Reserve(ctx, id, it.to.String(), it.lamports, e.Limits.DailyLamports, e.Now()); err != nil {

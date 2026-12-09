@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"circuitbreaker/internal/analyst"
+	"circuitbreaker/internal/breaker"
 	"circuitbreaker/internal/evidence"
 	"circuitbreaker/internal/market"
 	"circuitbreaker/internal/store"
@@ -111,6 +112,26 @@ func (d *Decision) Body() map[string]any {
 		}
 		body["analyst"] = an
 	}
+	if d.BreakerEvaluated {
+		b := map[string]any{}
+		if st := in.Breaker; st != nil {
+			b = breaker.Signals(st.Observation, d.BreakerReading, st.ReserveRef)
+			if st.State != "" {
+				b["state"] = st.State
+			}
+			if st.Err != nil {
+				b["error"] = cleanDetail(st.Err.Error())
+			}
+		}
+		anomalies := []any{}
+		if d.BreakerReading != nil {
+			for _, c := range d.BreakerReading.Codes() {
+				anomalies = append(anomalies, c)
+			}
+		}
+		b["anomalies"] = anomalies
+		body["breaker"] = b
+	}
 	if in.DailySpentUSD != nil {
 		body["daily_spent_usd"] = market.FormatUSD(in.DailySpentUSD, 6)
 	}
@@ -167,6 +188,10 @@ func Register(ctx context.Context, l Ledger, p *Policy, id string, now time.Time
 	if p.analystReq {
 		// Same for the analyst: verify checks the decision against the registered rule.
 		body["analyst_required"] = true
+	}
+	if p.rules != nil {
+		// verify recomputes the signals against the registered thresholds.
+		body["breaker_rules"] = p.rules.Map()
 	}
 	rec, err := evidence.New(id, TypePolicyChange, now, "", body)
 	if err != nil {

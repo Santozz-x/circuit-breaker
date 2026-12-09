@@ -9,6 +9,7 @@ import (
 	solana "github.com/solana-foundation/solana-go/v2"
 	"github.com/solana-foundation/solana-go/v2/programs/memo"
 
+	"circuitbreaker/internal/breaker"
 	"circuitbreaker/internal/evidence"
 	"circuitbreaker/internal/store"
 )
@@ -23,7 +24,7 @@ const (
 )
 
 // AnchoredTypes are the record types the service anchors.
-var AnchoredTypes = []string{"decision", "policy_change", TypeExecution}
+var AnchoredTypes = []string{"decision", "policy_change", TypeExecution, breaker.TypeTransition}
 
 const timeLayout = "2006-01-02T15:04:05.000Z"
 
