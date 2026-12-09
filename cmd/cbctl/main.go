@@ -1,12 +1,12 @@
-// Comando cbctl: utilitarios de operacao do Circuit Breaker.
+// Command cbctl: operations utilities for the Circuit Breaker.
 //
-//	cbctl token new            gera token de agente (imprime o hash para o cadastro)
-//	cbctl anchor               ancora na devnet o que ainda nao foi ancorado
-//	cbctl verify <id> [--offline]   confere um registro de ponta a ponta
+//	cbctl token new            generates an agent token (prints the hash for the registry)
+//	cbctl anchor               anchors on devnet whatever has not been anchored yet
+//	cbctl verify <id> [--offline]   checks a record end to end
 //
-// Configuracao so por ambiente. A URL do RPC (pode carregar chave do provedor)
-// e o conteudo do keypair nunca sao impressos; o caminho do keypair aparece so
-// no erro de permissao, para quem precisa corrigir.
+// Configuration only through the environment. The RPC URL (it may carry the
+// provider key) and the keypair content are never printed; the keypair path
+// only appears in the permission error, for whoever needs to fix it.
 package main
 
 import (
@@ -29,14 +29,14 @@ import (
 	"circuitbreaker/internal/verify"
 )
 
-// Codigos de saida de `verify`: 0 verificado, 1 reprovado, 2 incompleto/uso.
+// Exit codes of `verify`: 0 verified, 1 failed, 2 incomplete/usage.
 const (
 	exitOK         = 0
 	exitFailed     = 1
 	exitIncomplete = 2
 )
 
-// newChain existe para os testes trocarem a rede.
+// newChain exists so the tests can swap the network.
 var newChain = func(rawURL string) (anchor.Chain, error) { return anchor.NewRPCChain(rawURL) }
 
 func main() {
@@ -62,27 +62,27 @@ func run(ctx context.Context, args []string, getenv func(string) string, out, er
 }
 
 func usage(w io.Writer) int {
-	fmt.Fprintln(w, "uso: cbctl token new | cbctl anchor | cbctl verify <id> [--offline]")
+	fmt.Fprintln(w, "usage: cbctl token new | cbctl anchor | cbctl verify <id> [--offline]")
 	return exitIncomplete
 }
 
 func cmdToken(out, errw io.Writer) int {
 	token, hash, err := gateway.GenerateToken()
 	if err != nil {
-		fmt.Fprintln(errw, "erro:", err)
+		fmt.Fprintln(errw, "error:", err)
 		return exitFailed
 	}
-	// O token vai para stdout (copie para o agente); o hash e a linha do cadastro.
-	fmt.Fprintln(out, "token (entregue ao agente, nao guarde em arquivo versionado):")
+	// The token goes to stdout (copy it to the agent); the hash is the registry line.
+	fmt.Fprintln(out, "token (hand it to the agent, do not keep it in a versioned file):")
 	fmt.Fprintln(out, token)
 	fmt.Fprintln(out)
-	fmt.Fprintln(out, "linha para config/agents.yaml:")
+	fmt.Fprintln(out, "line for config/agents.yaml:")
 	fmt.Fprintf(out, "    token_sha256: %q\n", hash)
 	return exitOK
 }
 
-// openDB abre um banco que ja existe: cbctl nunca cria banco por engano (um
-// caminho errado viraria um banco vazio e um "verify" enganoso).
+// openDB opens a database that already exists: cbctl never creates a database
+// by mistake (a wrong path would become an empty database and a misleading "verify").
 func openDB(getenv func(string) string) (*store.Store, error) {
 	path := strings.TrimSpace(getenv("CB_DB"))
 	if path == "" {
@@ -90,7 +90,7 @@ func openDB(getenv func(string) string) (*store.Store, error) {
 	}
 	fi, err := os.Stat(path)
 	if err != nil || !fi.Mode().IsRegular() {
-		return nil, fmt.Errorf("banco %q nao existe ou nao e arquivo (CB_DB)", path)
+		return nil, fmt.Errorf("database %q does not exist or is not a file (CB_DB)", path)
 	}
 	return store.Open(path)
 }
@@ -98,11 +98,11 @@ func openDB(getenv func(string) string) (*store.Store, error) {
 func pubkeyFromEnv(getenv func(string) string) (solana.PublicKey, error) {
 	v := strings.TrimSpace(getenv("CB_ANCHOR_PUBKEY"))
 	if v == "" {
-		return solana.PublicKey{}, errors.New("CB_ANCHOR_PUBKEY ausente: a chave publica que deve assinar as ancoras e a raiz de confianca")
+		return solana.PublicKey{}, errors.New("CB_ANCHOR_PUBKEY missing: the public key that must sign the anchors is the trust root")
 	}
 	pk, err := solana.PublicKeyFromBase58(v)
 	if err != nil {
-		return solana.PublicKey{}, errors.New("CB_ANCHOR_PUBKEY invalida")
+		return solana.PublicKey{}, errors.New("invalid CB_ANCHOR_PUBKEY")
 	}
 	return pk, nil
 }
@@ -111,43 +111,43 @@ func cmdAnchor(ctx context.Context, getenv func(string) string, out, errw io.Wri
 	rpcURL := strings.TrimSpace(getenv("SOLANA_RPC_URL"))
 	keyPath := strings.TrimSpace(getenv("GATEWAY_KEYPAIR_PATH"))
 	if rpcURL == "" || keyPath == "" {
-		fmt.Fprintln(errw, "erro: SOLANA_RPC_URL e GATEWAY_KEYPAIR_PATH sao obrigatorios (veja .env.example)")
+		fmt.Fprintln(errw, "error: SOLANA_RPC_URL and GATEWAY_KEYPAIR_PATH are required (see .env.example)")
 		return exitFailed
 	}
 	key, err := anchor.LoadKeypair(keyPath)
 	if err != nil {
-		fmt.Fprintln(errw, "erro:", err)
+		fmt.Fprintln(errw, "error:", err)
 		return exitFailed
 	}
-	// Se a chave publica esperada esta configurada, o keypair carregado tem que ser ela.
+	// If the expected public key is configured, the loaded keypair must be it.
 	if strings.TrimSpace(getenv("CB_ANCHOR_PUBKEY")) != "" {
 		want, err := pubkeyFromEnv(getenv)
 		if err != nil {
-			fmt.Fprintln(errw, "erro:", err)
+			fmt.Fprintln(errw, "error:", err)
 			return exitFailed
 		}
 		if !key.PublicKey().Equals(want) {
-			fmt.Fprintln(errw, "erro: o keypair do gateway nao e a chave publica de CB_ANCHOR_PUBKEY; recusado")
+			fmt.Fprintln(errw, "error: the gateway keypair is not the public key of CB_ANCHOR_PUBKEY; refused")
 			return exitFailed
 		}
 	}
 	chain, err := newChain(rpcURL)
 	if err != nil {
-		fmt.Fprintln(errw, "erro:", err)
+		fmt.Fprintln(errw, "error:", err)
 		return exitFailed
 	}
 	st, err := openDB(getenv)
 	if err != nil {
-		fmt.Fprintln(errw, "erro:", err)
+		fmt.Fprintln(errw, "error:", err)
 		return exitFailed
 	}
 	defer st.Close()
 
 	svc := &anchor.Service{Chain: chain, Signer: key, Ledger: st, Cluster: "devnet"}
 	n, err := svc.AnchorPending(ctx)
-	fmt.Fprintf(out, "ancoras gravadas: %d (assinante %s, devnet)\n", n, key.PublicKey())
+	fmt.Fprintf(out, "anchors stored: %d (signer %s, devnet)\n", n, key.PublicKey())
 	if err != nil {
-		fmt.Fprintln(errw, "parou no primeiro erro:", err)
+		fmt.Fprintln(errw, "stopped at the first error:", err)
 		return exitFailed
 	}
 	return exitOK
@@ -171,24 +171,24 @@ func cmdVerify(ctx context.Context, args []string, getenv func(string) string, o
 	}
 	signer, err := pubkeyFromEnv(getenv)
 	if err != nil {
-		fmt.Fprintln(errw, "erro:", err)
+		fmt.Fprintln(errw, "error:", err)
 		return exitIncomplete
 	}
 	opt := verify.Options{Signer: signer}
 	if !offline {
 		rpcURL := strings.TrimSpace(getenv("SOLANA_RPC_URL"))
 		if rpcURL == "" {
-			fmt.Fprintln(errw, "erro: SOLANA_RPC_URL ausente (ou use --offline, que confere menos)")
+			fmt.Fprintln(errw, "error: SOLANA_RPC_URL missing (or use --offline, which checks less)")
 			return exitIncomplete
 		}
 		if opt.Chain, err = newChain(rpcURL); err != nil {
-			fmt.Fprintln(errw, "erro:", err)
+			fmt.Fprintln(errw, "error:", err)
 			return exitIncomplete
 		}
 	}
 	st, err := openDB(getenv)
 	if err != nil {
-		fmt.Fprintln(errw, "erro:", err)
+		fmt.Fprintln(errw, "error:", err)
 		return exitIncomplete
 	}
 	defer st.Close()
@@ -200,9 +200,9 @@ func cmdVerify(ctx context.Context, args []string, getenv func(string) string, o
 		fmt.Fprintf(out, "[%-7s] %s: %s\n", c.Status, c.Name, c.Detail)
 	}
 	v := rep.Verdict()
-	fmt.Fprintf(out, "\nveredito: %s\n", v)
+	fmt.Fprintf(out, "\nverdict: %s\n", v)
 	if v == verify.VerifiedOffline {
-		fmt.Fprintln(out, "aviso: modo offline nao consulta a rede; um registro e uma ancora forjados juntos so caem online")
+		fmt.Fprintln(out, "warning: offline mode does not query the network; a record and an anchor forged together only fail online")
 	}
 	switch v {
 	case verify.Verified, verify.VerifiedOffline:
