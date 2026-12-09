@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"circuitbreaker/internal/analyst"
 	"circuitbreaker/internal/evidence"
 	"circuitbreaker/internal/market"
 	"circuitbreaker/internal/policy"
@@ -47,6 +48,13 @@ type AuditSource interface {
 	Audit(ctx context.Context, a market.Asset, primary *market.Quote) *market.Audit
 }
 
+// AnalystSource is the LLM review of an approved decision (T6.2). It is only
+// called when the policy requires it, and only over a decision every other
+// rule approved. *analyst.Analyst implements it.
+type AnalystSource interface {
+	Review(ctx context.Context, facts []analyst.Fact) *analyst.Outcome
+}
+
 // CoingeckoQuotes is the production source: /simple/token_price, which reports
 // the price timestamp.
 type CoingeckoQuotes struct{ Client market.Getter }
@@ -62,8 +70,8 @@ func (c CoingeckoQuotes) Audit(ctx context.Context, a market.Asset, primary *mar
 }
 
 // Config builds the handler. Everything is required except Now, Log,
-// RatePerMinute and Audit (which becomes required when the policy requires an
-// audit).
+// RatePerMinute, Audit and Analyst (each becomes required when the policy
+// requires it).
 type Config struct {
 	Agents   *Agents
 	Registry *market.Registry
@@ -71,6 +79,7 @@ type Config struct {
 	Ledger   Ledger
 	Quotes   QuoteSource
 	Audit    AuditSource
+	Analyst  AnalystSource
 	Now      func() time.Time
 	Log      *log.Logger
 	// RatePerMinute is the per-agent request limit (0 = DefaultRatePerMinute).
@@ -92,6 +101,9 @@ func New(cfg Config) (*Handler, error) {
 	}
 	if cfg.Policy.AuditEnabled() && cfg.Audit == nil {
 		return nil, errors.New("gateway: the policy requires a second-source audit, but Audit was not configured")
+	}
+	if cfg.Policy.AnalystRequired() && cfg.Analyst == nil {
+		return nil, errors.New("gateway: the policy requires an analyst review, but Analyst was not configured")
 	}
 	if cfg.Now == nil {
 		cfg.Now = time.Now
@@ -223,6 +235,11 @@ func (h *Handler) process(ctx context.Context, agentID string, req *Request) (an
 		}
 	}
 
+	// Analyst: outside the lock too (a model call is slower than the network).
+	if in.Quote != nil && h.cfg.Policy.AnalystRequired() {
+		in.Analyst = h.reviewByAnalyst(ctx, in)
+	}
+
 	// Decision: daily spend, evaluation and storing as a single block, so two
 	// simultaneous approvals cannot together exceed the daily limit.
 	h.decideMu.Lock()
@@ -278,6 +295,23 @@ func (h *Handler) dailySpent(ctx context.Context, now time.Time) (*big.Rat, erro
 		total.Add(total, v)
 	}
 	return total, nil
+}
+
+// reviewByAnalyst asks the analyst only when every other rule approves. The
+// daily spend is not known yet (it is read inside the lock), so the pre-check
+// uses zero: spend can only add refusals, so a refusal at zero is a refusal at
+// any spend, and the model is not paid for a decision that will be blocked.
+// What the model is shown comes from the body of that decision, which is the
+// same function verify uses, so the two cannot drift apart.
+func (h *Handler) reviewByAnalyst(ctx context.Context, in policy.Inputs) *analyst.Outcome {
+	pre := in
+	pre.Now = h.cfg.Now()
+	pre.DailySpentUSD, pre.SpentErr = new(big.Rat), nil
+	d := h.cfg.Policy.EvaluateBase(pre)
+	if d.Verdict != policy.Approve {
+		return nil
+	}
+	return h.cfg.Analyst.Review(ctx, analyst.FactsFromBody(d.Body()))
 }
 
 func sameIntent(rec *evidence.Record, req *Request) bool {

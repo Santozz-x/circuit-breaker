@@ -123,6 +123,7 @@ func Verify(ctx context.Context, st Store, id string, opt Options) Report {
 	if rec.Type == "decision" {
 		r.checkDecision(ctx, st, rec)
 		r.checkAudit(ctx, st, rec)
+		r.checkAnalyst(ctx, st, rec)
 	}
 	if rec.Type == "decision" || rec.Type == "policy_change" {
 		r.checkAnchor(ctx, st, rec, opt)

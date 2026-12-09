@@ -48,6 +48,7 @@ go run ./cmd/cbctl verify <id> [--offline]
 | `audit_raw` | the second-source call exists and the body matches the stored SHA-256 |
 | `audit_matches_raw` | the recorded second price comes out of the raw body |
 | `audit_recomputed` | divergence and status redone from the two prices and the tolerance |
+| `analyst_policy` / `analyst_consistent` / `analyst_facts` / `analyst_output` | with the LLM analyst required by the registered policy: the review is present, consistent with the verdict, shown exactly the facts of the record, and its stored output passes the validator again (N/A without the analyst; `docs/ANALYST.md`) |
 | `anchor_record` | an intact `anc_<id>` exists |
 | `anchor_binds_record` | the anchor's hash, id and memo are this record's |
 | `anchor_signer` | the anchor says it was signed by the expected key |
@@ -75,6 +76,7 @@ Offline does not see the network. Someone with write access to the database **an
 ## How it was tested
 
 - Second-source audit (T6.1): the five `audit_*` checks in the table above.
+- LLM analyst (T6.2, T6.3): the four `analyst_*` checks in the table above.
 - `internal/verify`: more than 35 tests, mostly tampering (a byte altered without redoing the hash; redoing the hash; price, value, destination, verdict and source timestamp swapped; raw body altered, swapped with a redone hash or deleted; policy never registered; anchor citing a nonexistent transaction, one from another record, from another signer, with a tampered memo or signature, with a network failure, with a different slot, returned empty or replaced by another valid transaction; network down). The fake network (`anchortest`) really signs and verifies ed25519.
 - Mutation testing: 39 mutants applied to `verify`, `anchor`, `chain` and `keypair`; 37 killed, 2 equivalent (a redundant expected-key guard, which fails anyway, and the 566-byte memo ceiling, unreachable because the id already limits the text to ~270 bytes).
 - Real devnet (`make test-integration`, tag `integration`): anchor finalized and verified through the network; checked from outside with `solana confirm -v --url https://api.devnet.solana.com <signature>`. It refuses to run if the RPC is not devnet.

@@ -24,6 +24,9 @@ The hash (`Policy.Hash()`) is the SHA-256 of the canonical form of the content: 
 | `SPEND_UNKNOWN` | daily spend unknown or errored |
 | `PRICE_DIVERGENCE` | only with `audit` enabled: the onchain price of the same mint diverges from the primary price above the tolerance |
 | `AUDIT_UNAVAILABLE` | only with `audit` enabled: the second source failed, does not cover the asset, belongs to the wrong mint or could not be measured |
+| `ANALYST_BLOCK` | only with `analyst` required: the model objected |
+| `ANALYST_INVALID` | only with `analyst` required: the model output failed the parser or the validator |
+| `ANALYST_UNAVAILABLE` | only with `analyst` required: the model did not answer, or the review was not run |
 | `POLICY_UNAVAILABLE` / `INTERNAL_ERROR` | missing policy / panic during evaluation |
 
 Limits are compared as exact fractions (`math/big`): a value equal to the limit passes; 1 micro-USD above blocks. All applicable reasons are listed, not only the first.
@@ -42,6 +45,10 @@ Optional block `audit.max_divergence_bps` (integer from 1 to 10000; 100 = 1%). W
 ### Tolerance in the example
 
 `config/policy.example.yaml` uses 150 bps. Measured on SOL: 20.15 to 28.18 bps in 15 samples of 2026-12-09 (median 24.96), 47.50 bps in the end-to-end test of the same day and 86 to 105 bps on 2026-12-08. The tolerance covers the maximum we saw with room to spare and still catches a tampered or frozen quote. It is a policy choice over a small time window; revisit it with more data. Calibration test: `go test -tags integration -run TestCalibrateDivergenceBetweenSources ./internal/market` (spends 2 calls per sample).
+
+## LLM analyst (T6.2)
+
+Optional block `analyst.required: true`; the full contract is in `docs/ANALYST.md`. Without the block (or with `required: false`) nothing changes and the policy hash is the same as before (pinned by a test). With it, the engine runs the analyst step **last** and only over a decision every other rule approved; it adds a reason or nothing, so it can only tighten (property test over 5000 random inputs). `Policy.EvaluateBase` runs the same rules without that step, for the gateway to decide whether the model is worth calling. The `policy_change` record carries `analyst_required`, the trust anchor for `cbctl verify`.
 
 ## Fail closed
 
