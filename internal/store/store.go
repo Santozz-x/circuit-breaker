@@ -50,6 +50,12 @@ CREATE TABLE IF NOT EXISTS api_calls (
 	body_sha256 TEXT NOT NULL,
 	duration_ms INTEGER NOT NULL
 );
+-- The breaker state is the only mutable table: it is a cache of the present.
+-- Every change of state is also an (immutable) evidence record.
+CREATE TABLE IF NOT EXISTS breaker_state (
+	asset TEXT PRIMARY KEY,
+	state BLOB NOT NULL
+);
 CREATE TRIGGER IF NOT EXISTS evidence_no_update BEFORE UPDATE ON evidence
 BEGIN SELECT RAISE(ABORT, 'evidence is immutable: UPDATE forbidden'); END;
 CREATE TRIGGER IF NOT EXISTS evidence_no_delete BEFORE DELETE ON evidence
@@ -265,4 +271,21 @@ func (s *Store) GetEvidenceBytes(ctx context.Context, id string) ([]byte, error)
 		return nil, ErrNotFound
 	}
 	return data, err
+}
+
+// LoadBreakerState reads the persisted breaker state of an asset.
+func (s *Store) LoadBreakerState(ctx context.Context, asset string) ([]byte, error) {
+	var data []byte
+	err := s.db.QueryRowContext(ctx, `SELECT state FROM breaker_state WHERE asset = ?`, asset).Scan(&data)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return data, err
+}
+
+// SaveBreakerState stores the breaker state of an asset.
+func (s *Store) SaveBreakerState(ctx context.Context, asset string, data []byte) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO breaker_state (asset, state) VALUES (?,?)
+		ON CONFLICT(asset) DO UPDATE SET state = excluded.state`, asset, data)
+	return err
 }

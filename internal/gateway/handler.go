@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"circuitbreaker/internal/analyst"
+	"circuitbreaker/internal/breaker"
 	"circuitbreaker/internal/evidence"
 	"circuitbreaker/internal/market"
 	"circuitbreaker/internal/policy"
@@ -55,6 +56,12 @@ type AnalystSource interface {
 	Review(ctx context.Context, facts []analyst.Fact) *analyst.Outcome
 }
 
+// BreakerSource reads the circuit breaker of an asset (T4). Only used when the
+// policy has the breaker. *breaker.Monitor implements it.
+type BreakerSource interface {
+	Check(ctx context.Context, a market.Asset) breaker.Status
+}
+
 // CoingeckoQuotes is the production source: /simple/token_price, which reports
 // the price timestamp.
 type CoingeckoQuotes struct{ Client market.Getter }
@@ -80,6 +87,7 @@ type Config struct {
 	Quotes   QuoteSource
 	Audit    AuditSource
 	Analyst  AnalystSource
+	Breaker  BreakerSource
 	Now      func() time.Time
 	Log      *log.Logger
 	// RatePerMinute is the per-agent request limit (0 = DefaultRatePerMinute).
@@ -104,6 +112,9 @@ func New(cfg Config) (*Handler, error) {
 	}
 	if cfg.Policy.AnalystRequired() && cfg.Analyst == nil {
 		return nil, errors.New("gateway: the policy requires an analyst review, but Analyst was not configured")
+	}
+	if _, on := cfg.Policy.BreakerRules(); on && cfg.Breaker == nil {
+		return nil, errors.New("gateway: the policy has a breaker, but Breaker was not configured")
 	}
 	if cfg.Now == nil {
 		cfg.Now = time.Now
@@ -233,6 +244,12 @@ func (h *Handler) process(ctx context.Context, agentID string, req *Request) (an
 		if in.Quote != nil && h.cfg.Policy.AuditEnabled() {
 			in.Audit = h.cfg.Audit.Audit(ctx, asset, in.Quote)
 		}
+	}
+
+	// Circuit breaker: its own signals, also outside the lock.
+	if _, on := h.cfg.Policy.BreakerRules(); on && in.Asset.Symbol != "" {
+		st := h.cfg.Breaker.Check(ctx, in.Asset)
+		in.Breaker = &st
 	}
 
 	// Analyst: outside the lock too (a model call is slower than the network).

@@ -43,3 +43,20 @@ audit:
 # on and no model configured. docs/ANALYST.md.
 # analyst:
 #   required: true
+
+# Circuit breaker (T4). The pool of each asset is pinned here: the list Coingecko
+# returns for a token starts with implausible pools. Thresholds and how they
+# were measured: docs/BREAKER.md.
+breaker:
+  pools:
+    SOL: Czfq3xZZDmsdGdUyrNLtRhGc47cXcZtLG4crryfu44zE # SOL/USDC, Orca
+  max_move_percent:
+    m5: "2"
+    m15: "3"
+    h1: "5.5"
+  min_volume_1h_usd: "100000"
+  max_reserve_drop_percent: "30" # judgment, not calibrated
+  max_data_age_seconds: 600
+  lookback_seconds: 900
+  normal_samples_to_close: 3
+  half_open_max_usd: "5"

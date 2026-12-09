@@ -3,6 +3,8 @@
 //	cbctl token new            generates an agent token (prints the hash for the registry)
 //	cbctl anchor               anchors on devnet whatever has not been anchored yet
 //	cbctl verify <id> [--offline]   checks a record end to end
+//	cbctl breaker status            stored state of each asset
+//	cbctl breaker replay <asset> <ohlcv.json>   the rules over past candles
 //
 // Configuration only through the environment. The RPC URL (it may carry the
 // provider key) and the keypair content are never printed; the keypair path
@@ -55,6 +57,8 @@ func run(ctx context.Context, args []string, getenv func(string) string, out, er
 		return cmdToken(out, errw)
 	case args[0] == "anchor" && len(args) == 1:
 		return cmdAnchor(ctx, getenv, out, errw)
+	case args[0] == "breaker":
+		return cmdBreaker(ctx, args[1:], getenv, out, errw)
 	case args[0] == "verify":
 		return cmdVerify(ctx, args[1:], getenv, out, errw)
 	}
@@ -62,7 +66,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, out, er
 }
 
 func usage(w io.Writer) int {
-	fmt.Fprintln(w, "usage: cbctl token new | cbctl anchor | cbctl verify <id> [--offline]")
+	fmt.Fprintln(w, "usage: cbctl token new | cbctl anchor | cbctl verify <id> [--offline] | cbctl breaker status | cbctl breaker replay <asset> <ohlcv.json>")
 	return exitIncomplete
 }
 

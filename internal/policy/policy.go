@@ -19,6 +19,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"circuitbreaker/internal/breaker"
 	"circuitbreaker/internal/evidence"
 	"circuitbreaker/internal/market"
 )
@@ -52,10 +53,13 @@ type Policy struct {
 	// Analyst is optional: absent = no LLM review. When required, a decision is
 	// only APPROVE if the analyst reviewed it and raised no objection (T6.2).
 	Analyst *AnalystRules `yaml:"analyst"`
+	// Breaker is optional: absent = no circuit breaker (T4).
+	Breaker *BreakerRules `yaml:"breaker"`
 
 	perOp, daily *big.Rat
 	auditTol     *big.Rat
 	analystReq   bool
+	rules        *breaker.Rules
 	assetSet     map[string]bool
 	destSet      map[string]bool
 	fresh        market.Freshness
@@ -150,6 +154,7 @@ var intFields = [][]string{
 	{"data", "max_age_seconds"}, {"data", "max_future_skew_seconds"},
 	{"authorization", "validity_seconds"},
 	{"audit", "max_divergence_bps"},
+	{"breaker", "max_data_age_seconds"}, {"breaker", "lookback_seconds"}, {"breaker", "normal_samples_to_close"},
 }
 
 // checkIntegerFields refuses a non-integer number (50.5, 5e1, 60.0) in an
@@ -242,6 +247,9 @@ func (p *Policy) validate() error {
 		p.auditTol = big.NewRat(int64(p.Audit.MaxDivergenceBps), 1)
 	}
 	p.analystReq = p.Analyst != nil && p.Analyst.Required
+	if err := p.validateBreaker(); err != nil {
+		return err
+	}
 	p.fresh = market.Freshness{
 		MaxAge:        time.Duration(p.Data.MaxAgeSeconds) * time.Second,
 		MaxFutureSkew: time.Duration(p.Data.MaxFutureSkewSeconds) * time.Second,
@@ -299,6 +307,9 @@ func (p *Policy) seal() error {
 	// Same rule for the analyst: policies without it keep their hash.
 	if p.analystReq {
 		content["analyst"] = map[string]any{"required": true}
+	}
+	if p.rules != nil {
+		content["breaker"] = p.rules.Map()
 	}
 	canon, err := evidence.Canonical(content)
 	if err != nil {

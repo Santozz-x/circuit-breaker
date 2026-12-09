@@ -4,7 +4,7 @@ A gateway between autonomous agents and a Solana wallet. An agent asks for a tra
 
 Execution happens on **devnet**; USD valuation uses **mainnet** data (Coingecko does not index devnet). Every record labels both networks.
 
-> Status: Long Tail hackathon (AI Agents track), in development. What exists today: evidence, Coingecko client, assets, policy, gateway API, Memo anchor on devnet, `cbctl verify` and the deterministic second-source price auditor and the LLM analyst gate (validator, tighten-only engine step, `verify` checks, Gemini adapter; see `docs/ANALYST.md`), and the executor, a separate process that sends an anchored approval on devnet at most once (`docs/EXECUTOR.md`). **Not built yet**: per-asset breaker, the client agent in a loop.
+> Status: Long Tail hackathon (AI Agents track), in development. What exists today: evidence, Coingecko client, assets, policy, gateway API, Memo anchor on devnet, `cbctl verify` and the deterministic second-source price auditor and the LLM analyst gate (validator, tighten-only engine step, `verify` checks, Gemini adapter; see `docs/ANALYST.md`), the executor, a separate process that sends an anchored approval on devnet at most once (`docs/EXECUTOR.md`), and the per-asset circuit breaker (`docs/BREAKER.md`). **Not built yet**: the client agent in a loop.
 
 ## Run
 
@@ -40,7 +40,7 @@ Execute an approval (separate process with its own key and limits; devnet only):
 go run ./cmd/executor watch             # or: executor run <decision id>
 ```
 
-API contract, schema and codes: `docs/GATEWAY.md`. Executor: `docs/EXECUTOR.md`. Anchor and verify: `docs/ANCHOR_VERIFY.md`. Audit: `docs/AUDIT.md`. LLM analyst: `docs/ANALYST.md`. Prompt injection, tested and measured: `docs/INJECTION.md`. Policy and rules: `docs/POLICY.md`. How Coingecko is used and what was measured: `docs/COINGECKO.md`.
+API contract, schema and codes: `docs/GATEWAY.md`. Executor: `docs/EXECUTOR.md`. Circuit breaker, calibration and replay: `docs/BREAKER.md`. Anchor and verify: `docs/ANCHOR_VERIFY.md`. Audit: `docs/AUDIT.md`. LLM analyst: `docs/ANALYST.md`. Prompt injection, tested and measured: `docs/INJECTION.md`. Policy and rules: `docs/POLICY.md`. How Coingecko is used and what was measured: `docs/COINGECKO.md`.
 
 ## Prompt injection
 

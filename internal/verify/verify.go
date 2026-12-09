@@ -14,6 +14,7 @@ import (
 	"github.com/solana-foundation/solana-go/v2/programs/memo"
 
 	"circuitbreaker/internal/anchor"
+	"circuitbreaker/internal/breaker"
 	"circuitbreaker/internal/coingecko"
 	"circuitbreaker/internal/evidence"
 	"circuitbreaker/internal/market"
@@ -125,10 +126,11 @@ func Verify(ctx context.Context, st Store, id string, opt Options) Report {
 	if rec.Type == "decision" {
 		r.checkDecision(ctx, st, rec)
 		r.checkAudit(ctx, st, rec)
+		r.checkBreaker(ctx, st, rec)
 		r.checkAnalyst(ctx, st, rec)
 		r.checkExecution(ctx, st, rec, opt)
 	}
-	if rec.Type == "decision" || rec.Type == "policy_change" || rec.Type == anchor.TypeExecution {
+	if rec.Type == "decision" || rec.Type == "policy_change" || rec.Type == anchor.TypeExecution || rec.Type == breaker.TypeTransition {
 		r.checkAnchor(ctx, st, rec, opt)
 	}
 	return rep

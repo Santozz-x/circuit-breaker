@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"circuitbreaker/internal/analyst"
+	"circuitbreaker/internal/breaker"
 	"circuitbreaker/internal/market"
 )
 
@@ -83,6 +84,9 @@ type Inputs struct {
 	// Analyst is the LLM review; it only counts if the policy requires it and
 	// every other rule passed. Nil with the review required is a failure.
 	Analyst *analyst.Outcome
+	// Breaker is the market reading of the asset; it only counts if the policy
+	// has the breaker, and then nil is a failure.
+	Breaker *breaker.Status
 	Now     time.Time
 }
 
@@ -108,6 +112,10 @@ type Decision struct {
 	// AnalystEvaluated is true when the policy required the review and every
 	// other rule had passed, so the analyst outcome decided something.
 	AnalystEvaluated bool
+
+	// BreakerEvaluated is true when the policy has the breaker and the asset is allowed.
+	BreakerEvaluated bool
+	BreakerReading   *breaker.Reading
 }
 
 // Evaluate applies the policy. Fail closed: the verdict is only APPROVE if
@@ -219,6 +227,11 @@ func (p *Policy) evaluate(d *Decision, withAnalyst bool) {
 		}
 	} else if in.SpentErr != nil || in.DailySpentUSD == nil {
 		add(CodeSpendUnknown, "daily spend unknown")
+	}
+
+	// 3b. Circuit breaker of the asset.
+	if p.rules != nil && p.assetSet[in.Intent.Symbol] {
+		p.evaluateBreaker(d, add)
 	}
 
 	// 4. Analyst: last, and only over a decision everything else approved. It

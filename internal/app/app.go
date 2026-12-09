@@ -22,6 +22,7 @@ import (
 	"circuitbreaker/internal/analyst"
 	"circuitbreaker/internal/analyst/gemini"
 	"circuitbreaker/internal/anchor"
+	"circuitbreaker/internal/breaker"
 	"circuitbreaker/internal/coingecko"
 	"circuitbreaker/internal/gateway"
 	"circuitbreaker/internal/market"
@@ -170,6 +171,9 @@ type App struct {
 	Config  Config
 	// PolicyChanged says whether this startup stored a policy_change.
 	PolicyChanged bool
+	// Breaker is the circuit breaker monitor (nil when the policy has none).
+	Breaker *breaker.Monitor
+	assets  []market.Asset
 	// Anchor is the anchoring service (nil when CB_ANCHOR is off).
 	Anchor *anchor.Service
 	Log    *log.Logger
@@ -242,11 +246,20 @@ func Build(ctx context.Context, cfg Config, logger *log.Logger, now func() time.
 			logger.Printf("analyst enabled: %s", m.Name())
 		}
 	}
+	var monitor *breaker.Monitor
+	if rules, on := pol.BreakerRules(); on {
+		monitor = &breaker.Monitor{Rules: rules, PolicyHash: pol.Hash(), Getter: cg, Storage: st, Now: now, Log: logger}
+		gwCfg.Breaker = monitor
+	}
 	h, err := gateway.New(gwCfg)
 	if err != nil {
 		return nil, err
 	}
-	a := &App{Handler: h, Store: st, Policy: pol, Config: cfg, PolicyChanged: changed, Log: logger}
+	a := &App{Handler: h, Store: st, Policy: pol, Config: cfg, PolicyChanged: changed, Log: logger, Breaker: monitor}
+	for _, sym := range pol.Assets {
+		asset, _ := reg.BySymbol(sym) // checked above
+		a.assets = append(a.assets, asset)
+	}
 	if cfg.Anchor {
 		if a.Anchor, err = buildAnchor(cfg, st, now); err != nil {
 			return nil, err
@@ -302,12 +315,39 @@ func (a *App) anchorLoop(ctx context.Context) {
 	}
 }
 
+// breakerEvery is how often the gateway reads the market on its own, so the
+// breaker opens even when nobody is asking.
+var breakerEvery = time.Minute
+
+func (a *App) breakerLoop(ctx context.Context) {
+	t := time.NewTicker(breakerEvery)
+	defer t.Stop()
+	for {
+		for _, asset := range a.assets {
+			if st := a.Breaker.Check(ctx, asset); st.Err != nil && a.Log != nil && ctx.Err() == nil {
+				a.Log.Printf("breaker %s: no usable reading: %v", asset.Symbol, st.Err)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
 // Serve starts the server and shuts it down gracefully when ctx ends.
 func (a *App) Serve(ctx context.Context) error {
 	if a.Anchor != nil {
 		done := make(chan struct{})
 		actx, stop := context.WithCancel(ctx)
 		go func() { defer close(done); a.anchorLoop(actx) }()
+		defer func() { stop(); <-done }()
+	}
+	if a.Breaker != nil {
+		done := make(chan struct{})
+		bctx, stop := context.WithCancel(ctx)
+		go func() { defer close(done); a.breakerLoop(bctx) }()
 		defer func() { stop(); <-done }()
 	}
 	srv := a.Handler.Server(a.Config.Listen)

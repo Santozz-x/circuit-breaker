@@ -529,3 +529,25 @@ func TestCheckRefusesWrongSetups(t *testing.T) {
 		}
 	}
 }
+
+// The market broke after the approval: the breaker stops the execution too.
+func TestOpenBreakerStopsTheExecution(t *testing.T) {
+	w := newWorld(t)
+	id := w.approved(100_000_000)
+	set := func(state string) {
+		if err := w.app.Store.SaveBreakerState(w.ctx, "SOL", []byte(state)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set(`{"state":"OPEN"}`)
+	w.refusedWithoutSending(id, "circuit breaker of SOL is open")
+	set(`garbage`)
+	w.refusedWithoutSending(id, "unreadable")
+	if w.state(id) != "" {
+		t.Error("a refusal must not occupy the journal")
+	}
+	set(`{"state":"HALF_OPEN"}`)
+	if _, err := w.ex.Execute(w.ctx, id); err != nil {
+		t.Fatal(err)
+	}
+}

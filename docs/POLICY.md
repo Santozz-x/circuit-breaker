@@ -27,6 +27,7 @@ The hash (`Policy.Hash()`) is the SHA-256 of the canonical form of the content: 
 | `ANALYST_BLOCK` | only with `analyst` required: the model objected |
 | `ANALYST_INVALID` | only with `analyst` required: the model output failed the parser or the validator |
 | `ANALYST_UNAVAILABLE` | only with `analyst` required: the model did not answer, or the review was not run |
+| `BREAKER_OPEN` / `BREAKER_UNAVAILABLE` / `BREAKER_HALF_OPEN_LIMIT` | only with `breaker`: see `docs/BREAKER.md` |
 | `POLICY_UNAVAILABLE` / `INTERNAL_ERROR` | missing policy / panic during evaluation |
 
 Limits are compared as exact fractions (`math/big`): a value equal to the limit passes; 1 micro-USD above blocks. All applicable reasons are listed, not only the first.
