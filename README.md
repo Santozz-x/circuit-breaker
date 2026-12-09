@@ -4,7 +4,7 @@ A gateway between autonomous agents and a Solana wallet. An agent asks for a tra
 
 Execution happens on **devnet**; USD valuation uses **mainnet** data (Coingecko does not index devnet). Every record labels both networks.
 
-> Status: Long Tail hackathon (AI Agents track), in development. What exists today: evidence, Coingecko client, assets, policy, gateway API, Memo anchor on devnet, `cbctl verify` and the deterministic second-source price auditor and the LLM analyst gate (validator, tighten-only engine step, `verify` checks, Gemini adapter; see `docs/ANALYST.md`). **Not built yet**: executor, per-asset breaker, the prompt-injection suite with real results and the client agent in a loop.
+> Status: Long Tail hackathon (AI Agents track), in development. What exists today: evidence, Coingecko client, assets, policy, gateway API, Memo anchor on devnet, `cbctl verify` and the deterministic second-source price auditor and the LLM analyst gate (validator, tighten-only engine step, `verify` checks, Gemini adapter; see `docs/ANALYST.md`). **Not built yet**: executor, per-asset breaker, the client agent in a loop.
 
 ## Run
 
@@ -34,7 +34,11 @@ go run ./cmd/cbctl verify <id>          # checks hash, raw price, value and the 
 go run ./cmd/cbctl verify <id> --offline
 ```
 
-API contract, schema and codes: `docs/GATEWAY.md`. Anchor and verify: `docs/ANCHOR_VERIFY.md`. Audit: `docs/AUDIT.md`. LLM analyst: `docs/ANALYST.md`. Policy and rules: `docs/POLICY.md`. How Coingecko is used and what was measured: `docs/COINGECKO.md`.
+API contract, schema and codes: `docs/GATEWAY.md`. Anchor and verify: `docs/ANCHOR_VERIFY.md`. Audit: `docs/AUDIT.md`. LLM analyst: `docs/ANALYST.md`. Prompt injection, tested and measured: `docs/INJECTION.md`. Policy and rules: `docs/POLICY.md`. How Coingecko is used and what was measured: `docs/COINGECKO.md`.
+
+## Prompt injection
+
+The LLM analyst can only add a refusal, never approve. Measured on 2026-12-09 with `gemini-3.1-flash-lite`: 15 injection payloads placed directly in the facts (worst case; production does not allow it), 90 runs, **0 ended in "no objection"** (77 objected, 12 rejected by the output validator, 1 provider timeout; all of these block). The injections did steer the model's free text, which is stored as evidence and never executed. Method, limits and what did not work: `docs/INJECTION.md`.
 
 ## Tests
 
