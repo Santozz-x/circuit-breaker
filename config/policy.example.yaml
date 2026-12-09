@@ -63,3 +63,10 @@ breaker:
   lookback_seconds: 900
   normal_samples_to_close: 3
   half_open_max_usd: "5"
+  # When the pool candles are late or cannot be fetched, judge the price moves
+  # on the aggregate Coingecko series instead, for small operations only.
+  # Remove the block to refuse everything in that situation.
+  degraded:
+    max_usd: "5"
+    coin_ids:
+      SOL: solana

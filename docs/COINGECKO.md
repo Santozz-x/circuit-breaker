@@ -25,6 +25,9 @@ Package: `internal/market`. Receipt of every call: `internal/coingecko` (raw bod
 5. **The onchain token price can freeze.** On 2026-12-09 `/onchain/simple/.../token_price` (and `/onchain/networks/solana/tokens/{mint}`) returned exactly 62.388913582993069966157440388 for SOL from at least 18:59 to 19:15 UTC, while `/simple` and the SOL/USDC pool moved to 61.2. The auditor then measured 187.60 bps and blocked (fail closed, but a false divergence). The pool endpoint was live in the same minutes (61.20, 6 bps from `/simple`). **Fixed** the same day: with `audit.pools` the auditor uses the pool price (`docs/POLICY.md`).
 
 6. **Onchain data can lag by minutes.** On 2026-12-09 at 19:57:53 UTC the newest trade of the SOL/USDC Orca pool in `/trades` was from 19:49:56 and the newest 5 min candle had started 773 s earlier, while a mainnet RPC showed 99 successful transactions on the pool between 19:55:59 and 19:58:01. The breaker answered `BREAKER_UNAVAILABLE` (`max_data_age_seconds` 600) and blocked: correct, and a risk for a live demo.
+7. **It got much worse the same day.** During a 71 minute run (19:52 to 21:02 UTC) the newest candle reached 3,271 s of age and 15 of 19 legitimate requests were refused only for that. The candles of the gap appeared later, with volume: it was indexing delay. Five large SOL/USDC pools showed the same delay at once, so another pool does not help.
+8. **The aggregate series stayed fresh.** 89 samples, one a minute, 21:06 to 22:34 UTC: `/coins/solana/market_chart?days=1` was 76 to 116 s old with no errors, while the pool candles were over 600 s old in 6 samples and failed with a timeout in 4. This is what the degraded mode of the breaker relies on (`docs/BREAKER.md`).
+9. **5-minute history of the aggregate series is not available to us.** `market_chart/range` returned hourly points for past windows, and `interval=5m` answered HTTP 401 (Enterprise only).
 
 ## Refusal reasons of this module (stable codes)
 

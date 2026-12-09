@@ -99,15 +99,14 @@ func (m *Monitor) Check(ctx context.Context, a market.Asset) Status {
 }
 
 func (m *Monitor) read(ctx context.Context, a market.Asset) Status {
-	pool, ok := m.Rules.Pools[a.Symbol]
-	if !ok {
+	if _, ok := m.Rules.Pools[a.Symbol]; !ok {
 		return Status{Err: fmt.Errorf("%w: no pool pinned for %s", ErrData, a.Symbol)}
 	}
 	machine, err := LoadState(ctx, m.Storage, a.Symbol)
 	if err != nil {
 		return Status{Err: err}
 	}
-	obs, err := Fetch(ctx, m.Getter, m.Rules, pool, a.MainnetMint)
+	obs, err := Fetch(ctx, m.Getter, m.Rules, a.Symbol, a.MainnetMint, m.now)
 	now := m.now()
 	var reading *Reading
 	ref := machine.ReserveRef(now)
@@ -119,6 +118,9 @@ func (m *Monitor) read(ctx context.Context, a market.Asset) Status {
 		reserve = obs.ReserveUSD
 	}
 	next, tr := Next(machine, m.Rules, reading, reserve, now)
+	if reading != nil && reading.Degraded && m.Log != nil {
+		m.Log.Printf("breaker %s: degraded, judged on the aggregate series: %s", a.Symbol, obs.Fallback.Reason)
+	}
 	data, merr := json.Marshal(next)
 	if merr == nil {
 		merr = m.Storage.SaveBreakerState(ctx, a.Symbol, data)
@@ -162,7 +164,15 @@ func Signals(o *Observation, rd *Reading, reserveRef string) map[string]any {
 	out := map[string]any{}
 	if o != nil {
 		out["pool"] = o.Pool
-		out["candle_call_id"] = o.CandleCall
+		if o.CandleCall != "" {
+			out["candle_call_id"] = o.CandleCall
+		}
+		if f := o.Fallback; f != nil {
+			out["mode"] = ModeDegraded
+			out["degraded_reason"] = f.Reason
+			out["series_call_id"] = f.SeriesCall
+			out["series_coin_id"] = f.CoinID
+		}
 		out["pool_call_id"] = o.PoolCall
 		out["observed_at"] = o.ObservedAt.UTC().Format(timeLayout)
 		out["reserve_usd"] = o.ReserveUSD
@@ -176,7 +186,9 @@ func Signals(o *Observation, rd *Reading, reserveRef string) map[string]any {
 		out["change_5m_pct"] = rd.Change5m
 		out["change_15m_pct"] = rd.Change15m
 		out["change_1h_pct"] = rd.Change1h
-		out["volume_1h_usd"] = rd.Volume1hUSD
+		if !rd.Degraded {
+			out["volume_1h_usd"] = rd.Volume1hUSD
+		}
 	}
 	return out
 }

@@ -49,6 +49,7 @@ func (m Machine) ReserveRef(now time.Time) string {
 //	OPEN      + normal            -> HALF_OPEN
 //	HALF_OPEN + N normal readings -> CLOSED
 //	any state + no reading        -> same state, the count restarts
+//	any state + normal, degraded  -> same state, the count restarts
 //
 // reading nil means the data could not be used.
 func Next(m Machine, r Rules, reading *Reading, reserve string, now time.Time) (Machine, *Transition) {
@@ -76,6 +77,8 @@ func Next(m Machine, r Rules, reading *Reading, reserve string, now time.Time) (
 	switch {
 	case len(reading.Anomalies) > 0:
 		m.State, m.Normal, m.Counted = Open, 0, time.Time{}
+	case reading.Degraded: // weaker data may open the breaker, never close it
+		m.Normal, m.Counted = 0, time.Time{}
 	case from == Open:
 		m.State, m.Normal, m.Counted = HalfOpen, 0, now.UTC()
 	case from == HalfOpen:

@@ -10,7 +10,7 @@ A per-asset state machine fed by Coingecko signals of **one pinned pool**. While
 | `OPEN` | every request for the asset is `BLOCK` (`BREAKER_OPEN`) and the executor sends nothing of it | a reading with no breach -> `HALF_OPEN` |
 | `HALF_OPEN` | only operations up to `half_open_max_usd` (`BREAKER_HALF_OPEN_LIMIT` above) | `normal_samples_to_close` normal readings at least a minute apart -> `CLOSED`; any breach -> `OPEN` |
 
-A reading that fails (call error, stale or malformed data, a pool that is not the asset's) changes no state, restarts the count and blocks that request with `BREAKER_UNAVAILABLE`. There is no "could not check, so it passes".
+A reading that fails (call error, stale or malformed data, a pool that is not the asset's) changes no state, restarts the count and blocks that request with `BREAKER_UNAVAILABLE`. There is no "could not check, so it passes". The one fallback is the degraded mode below, which still has to read the market.
 
 ## Signals
 
@@ -30,6 +30,33 @@ Two calls per reading, both stored raw with their SHA-256:
 The lookback means a crash that happened between two readings, or just before a restart, still opens the breaker, and keeps it open for that long. Data age is the age of the newest candle (`max_data_age_seconds`); the pool call carries no timestamp. Transactions are recorded as evidence but have no rule: there is no history to calibrate one.
 
 The pool is pinned in the policy (and so hashed and registered) because the pool list of a token starts with implausible entries; the response must say its base token is the asset's mint.
+
+## Degraded mode
+
+Optional (`breaker.degraded` in the policy). Without the block nothing changes and the policy hash is the same as before.
+
+```yaml
+  degraded:
+    max_usd: "5"
+    coin_ids:
+      SOL: solana
+```
+
+It is used when the candle call fails or the newest candle is older than `max_data_age_seconds`. A response that is malformed or about another token is **not** replaced: it blocks. The price moves are then judged on `/coins/{coin_id}/market_chart?vs_currency=usd&days=1`, taking the last point of each 5 minutes as the close, with the same limits.
+
+| | Normal | Degraded |
+|---|---|---|
+| Price moves 5 min / 15 min / 1 h | pool candles | aggregate series, plus any breach the late candles already show |
+| Volume of the last hour | yes | **no** (the series has no pool volume), except on the late candles |
+| Reserve | pool | pool (the call is still required) |
+| Ceiling per operation | the policy limit | also `max_usd` (`BREAKER_DEGRADED_LIMIT` above) |
+| State machine | opens and recovers | can open, **never** half-opens or closes |
+
+It still blocks with `BREAKER_UNAVAILABLE` when the series is older than `max_data_age_seconds`, in the future, shorter than the window, has a hole above 10 minutes, or the pool call fails.
+
+The record says `mode: degraded`, why, which coin and which calls; `verify` adds the `breaker_degraded` check (the policy has the mode, an `APPROVE` is within the ceiling, the candles really were late) and recomputes the moves from the raw series. When the candle call failed instead of arriving late, that failure cannot be re-checked.
+
+What this trades away: **it is weaker protection than the normal mode**, accepted for small amounts so that a late indexer does not stop everything. The limits were calibrated on pool candles, not on the aggregate series. In 11.7 hours of calm market on 2026-12-09 the two differed by a median of 0.12 to 0.19 points per window (maximum 1.05). How they differ in a fast crash on the 5 and 15 minute windows is **not measured**: 5-minute history of the aggregate series is not in our plan. On the hourly points of the fall of 2026-12-04 both passed the 1 h limit (pool -7.31%, aggregate -6.79%).
 
 ## Calibration
 
@@ -69,7 +96,7 @@ It runs the same rules and machine over recorded candles. The fixture is the rea
 
 The gateway reads each asset every minute on its own, and again for a request when the last reading is older than 20 seconds: about 2,900 calls a day per asset. `cbctl breaker status` shows the stored state. Every change of state is an evidence record (`breaker_transition`) with the signals and call ids, anchored like a decision.
 
-Coingecko onchain data can lag (docs/COINGECKO.md): while the newest candle is older than `max_data_age_seconds`, every request of the asset is blocked with `BREAKER_UNAVAILABLE`. Before a live demonstration, send one request and look at the reasons.
+Coingecko onchain data can lag (docs/COINGECKO.md): while the newest candle is older than `max_data_age_seconds`, the reading goes to degraded mode, or every request of the asset is blocked with `BREAKER_UNAVAILABLE` when the policy does not have it. Before a live demonstration, send one request and look at the reasons.
 
 ## Verification
 

@@ -51,6 +51,7 @@ Anything that fails ends in **BLOCK**: missing or old data, a source that is dow
 | Second price, from one pinned pool | `/onchain/networks/solana/pools/{pool}` | `PRICE_DIVERGENCE` above 150 bps; `AUDIT_UNAVAILABLE` |
 | Price moves and volume | `/onchain/networks/solana/pools/{pool}/ohlcv/minute` (5 min candles) | `BREAKER_OPEN` on a crash or a volume collapse; `BREAKER_UNAVAILABLE` on old data |
 | Pool reserve | `/onchain/networks/solana/pools/{pool}` | `BREAKER_OPEN` on a reserve drop |
+| Price moves when the pool candles are late | `/coins/solana/market_chart` (aggregate series) | degraded mode: same price limits, only up to 5 USD (`BREAKER_DEGRADED_LIMIT`), never closes the breaker |
 | Coverage | the mint is absent from the response | `NO_COVERAGE` |
 | Second price when no pool is pinned | `/onchain/simple/networks/solana/token_price/{mint}` | same as the pinned pool |
 
@@ -127,7 +128,7 @@ The LLM analyst can only add a refusal, never approve. Measured on 2026-12-09 wi
 - **Native SOL only.** SPL token transfers are not implemented.
 - **What the anchor proves:** that a record did not change after it was anchored. It does not prove the decision was right, nor that Coingecko sent the stored response, and whoever holds the gateway key can write and anchor a false record.
 - **One data provider.** The second source is a different Coingecko number, not an independent company.
-- **Coingecko onchain data can lag.** On 2026-12-09 it ran about 8 minutes behind a busy pool, and the breaker refused every request meanwhile (it fails closed).
+- **Coingecko onchain data can lag.** On 2026-12-09 it ran up to about 55 minutes behind a busy pool. The breaker then judges price moves on the aggregate series and only lets small operations through. That is weaker protection (no volume check, not calibrated on that series, never tested on a fast crash): [docs/BREAKER.md](docs/BREAKER.md#degraded-mode).
 - **Partly calibrated breaker.** Volume floor, reserve drop, lookback and half-open limit are judgment calls.
 - **Demo keys are not supported yet:** the live path needs an Analyst (Pro) key.
 - **The agent is isolated by environment, not by a sandbox**, and the LLM parts depend on a free tier with a daily quota.
