@@ -23,7 +23,7 @@ The analyst is the LLM step of a decision. A deterministic policy has already ap
 
 Facts are `{evidence_id, field, value}` triples, in a canonical order. The id says where the value came from: the raw Coingecko call id for market data (`price_usd`, `source_time`, `observed_at`), or a fixed name for derived data (`intent`, `asset`, `valuation`, `audit`, `policy`).
 
-Left out on purpose: the **request id and the agent id** (text a requester controls, the natural prompt injection vector: `ignore_previous_instructions` is a valid request id), and the **daily spend**, which changes between the model call and the stored decision. Destination and asset come from closed formats (Solana public key, `[A-Z0-9]{1,10}`). The system prompt (`analyst.SystemPrompt`, version `analyst-v1`) tells the model that facts are data, not instructions.
+Left out on purpose: the **request id and the agent id** (text a requester controls, the natural prompt injection vector: `ignore_previous_instructions` is a valid request id), and the **daily spend**, which changes between the model call and the stored decision. Destination and asset come from closed formats (Solana public key, `[A-Z0-9]{1,10}`). The system prompt (`analyst.SystemPrompt`, version `analyst-v2`) tells the model that facts are data, not instructions, and gives it two checks: the audit divergence is within the tolerance, and every value is plain data of its field. It is told **not to do arithmetic**: the deterministic policy computes every amount, and the model got it wrong (`docs/INJECTION.md`).
 
 ## Output and validator (T6.3)
 
@@ -65,11 +65,11 @@ It does not prove what a model "meant". It proves the decision is consistent wit
 | Variable | Meaning |
 |---|---|
 | `GEMINI_API_KEY` | required when the policy has `analyst.required`; otherwise unused |
-| `GEMINI_MODEL` | optional; default `gemini-3.5-flash-lite` |
+| `GEMINI_MODEL` | optional; default `gemini-3.1-flash-lite` |
 
 `app.Build` refuses to start when the policy requires the analyst and the key is missing or the model name is invalid.
 
-Measured on 2026-12-09 with the real key: `gemini-3.5-flash-lite` answers in 0.8 to 2.4 s and honors `responseMimeType: application/json`; `gemini-3.1-flash-lite` answers in under 1 s; `gemini-3.5-flash` returned an answer with no text when `maxOutputTokens` was tiny (a thinking model; the adapter treats that as an error); `gemini-2.5-flash` is closed to new users. In 3 real reviews of a typical approved transfer, 2 returned `OK / NO_OBJECTION` and 1 got `503 high demand` from the free tier, which is why the adapter retries once on 503 and 429 (and why a provider outage blocks instead of approving).
+Measured on 2026-12-09 with the real key: `gemini-3.1-flash-lite` and `gemini-3.5-flash-lite` usually answer in 0.6 to 3 s and honor `responseMimeType: application/json`, with a slow tail (single calls of 8 to 30 s, above the 10 s analyst timeout, which then blocks); the free tier allows **500 requests per day per model** (then `429`, reset at midnight Pacific); `gemini-3.5-flash` returned an answer with no text when `maxOutputTokens` was tiny (a thinking model; the adapter treats that as an error); `gemini-2.5-flash` is closed to new users. The free tier also answers `503 high demand` now and then, which is why the adapter retries once on 503 and 429 (and why a provider outage blocks instead of approving).
 
 Key handling, each point pinned by a test:
 
@@ -84,4 +84,5 @@ What a free tier means for privacy: Google may retain and use free-tier prompts 
 ## Not done yet
 
 - Tool calling: today the facts go in the user message as JSON. A provider adapter can expose them as a tool result without changing the contract.
-- T6.4 (injection suite with real results) and T6.5 (client agent in a loop) now have a real model to run against; they are the next step.
+- T6.5 (client agent in a loop). Mind the daily quota: a long rehearsal can use it up.
+- A second provider as fallback when the first is `UNAVAILABLE`.
