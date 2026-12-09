@@ -15,7 +15,7 @@ const (
 
 const yamlBase = `
 schema_version: 1
-name: teste
+name: test
 version: 1
 limits:
   per_operation_usd: "50"
@@ -33,12 +33,12 @@ func mustPolicy(t *testing.T, y string) *Policy {
 	t.Helper()
 	p, err := Parse([]byte(y))
 	if err != nil {
-		t.Fatalf("politica de teste invalida: %v", err)
+		t.Fatalf("invalid test policy: %v", err)
 	}
 	return p
 }
 
-func TestExemploDoRepoCarrega(t *testing.T) {
+func TestRepoExampleLoads(t *testing.T) {
 	p, err := LoadFile("../../config/policy.example.yaml")
 	if err != nil {
 		t.Fatal(err)
@@ -48,101 +48,101 @@ func TestExemploDoRepoCarrega(t *testing.T) {
 	}
 }
 
-func TestPoliticaInvalidaFalhaNaSubida(t *testing.T) {
+func TestInvalidPolicyFailsAtStartup(t *testing.T) {
 	r := strings.NewReplacer
-	casos := map[string]string{
-		"campo desconhecido": yamlBase + "extra: 1\n",
-		"chave duplicada":    yamlBase + "name: outro\n",
-		"dois documentos":    yamlBase + "---\nname: x\n",
-		"versao de schema":   r("schema_version: 1", "schema_version: 2").Replace(yamlBase),
-		"nome ruim":          r("name: teste", "name: Teste Ruim").Replace(yamlBase),
-		"version zero":       r("version: 1\nlimits", "version: 0\nlimits").Replace(yamlBase),
-		"limite zero":        r(`per_operation_usd: "50"`, `per_operation_usd: "0"`).Replace(yamlBase),
-		"limite texto":       r(`per_operation_usd: "50"`, `per_operation_usd: "abc"`).Replace(yamlBase),
-		"limite cientifico":  r(`per_operation_usd: "50"`, `per_operation_usd: "1e3"`).Replace(yamlBase),
-		"limite negativo":    r(`per_operation_usd: "50"`, `per_operation_usd: "-5"`).Replace(yamlBase),
-		"limite 7 casas":     r(`per_operation_usd: "50"`, `per_operation_usd: "1.1234567"`).Replace(yamlBase),
-		"limite vazio":       r(`per_operation_usd: "50"`, `per_operation_usd: ""`).Replace(yamlBase),
-		"diario menor":       r(`daily_usd: "200"`, `daily_usd: "49.99"`).Replace(yamlBase),
-		"assets vazio":       r("assets: [SOL, USDC]", "assets: []").Replace(yamlBase),
-		"asset minusculo":    r("assets: [SOL, USDC]", "assets: [sol]").Replace(yamlBase),
-		"asset repetido":     r("assets: [SOL, USDC]", "assets: [SOL, SOL]").Replace(yamlBase),
-		"destino invalido":   r(destA, "naoebase58!").Replace(yamlBase),
-		"destino repetido":   r(destB, destA).Replace(yamlBase),
-		"destinos vazio":     r("destinations: ["+destA+", "+destB+"]", "destinations: []").Replace(yamlBase),
-		"idade zero":         r("max_age_seconds: 60", "max_age_seconds: 0").Replace(yamlBase),
-		"idade enorme":       r("max_age_seconds: 60", "max_age_seconds: 3601").Replace(yamlBase),
-		"skew negativo":      r("max_future_skew_seconds: 5", "max_future_skew_seconds: -1").Replace(yamlBase),
-		"validade zero":      r("validity_seconds: 120", "validity_seconds: 0").Replace(yamlBase),
-		"yaml quebrado":      "a: [",
-		"vazio":              "",
+	cases := map[string]string{
+		"unknown field":        yamlBase + "extra: 1\n",
+		"duplicate key":        yamlBase + "name: other\n",
+		"two documents":        yamlBase + "---\nname: x\n",
+		"schema version":       r("schema_version: 1", "schema_version: 2").Replace(yamlBase),
+		"bad name":             r("name: test", "name: Bad Name").Replace(yamlBase),
+		"version zero":         r("version: 1\nlimits", "version: 0\nlimits").Replace(yamlBase),
+		"zero limit":           r(`per_operation_usd: "50"`, `per_operation_usd: "0"`).Replace(yamlBase),
+		"text limit":           r(`per_operation_usd: "50"`, `per_operation_usd: "abc"`).Replace(yamlBase),
+		"scientific limit":     r(`per_operation_usd: "50"`, `per_operation_usd: "1e3"`).Replace(yamlBase),
+		"negative limit":       r(`per_operation_usd: "50"`, `per_operation_usd: "-5"`).Replace(yamlBase),
+		"7 decimal limit":      r(`per_operation_usd: "50"`, `per_operation_usd: "1.1234567"`).Replace(yamlBase),
+		"empty limit":          r(`per_operation_usd: "50"`, `per_operation_usd: ""`).Replace(yamlBase),
+		"daily lower":          r(`daily_usd: "200"`, `daily_usd: "49.99"`).Replace(yamlBase),
+		"empty assets":         r("assets: [SOL, USDC]", "assets: []").Replace(yamlBase),
+		"lowercase asset":      r("assets: [SOL, USDC]", "assets: [sol]").Replace(yamlBase),
+		"repeated asset":       r("assets: [SOL, USDC]", "assets: [SOL, SOL]").Replace(yamlBase),
+		"invalid destination":  r(destA, "notbase58!").Replace(yamlBase),
+		"repeated destination": r(destB, destA).Replace(yamlBase),
+		"empty destinations":   r("destinations: ["+destA+", "+destB+"]", "destinations: []").Replace(yamlBase),
+		"zero age":             r("max_age_seconds: 60", "max_age_seconds: 0").Replace(yamlBase),
+		"huge age":             r("max_age_seconds: 60", "max_age_seconds: 3601").Replace(yamlBase),
+		"negative skew":        r("max_future_skew_seconds: 5", "max_future_skew_seconds: -1").Replace(yamlBase),
+		"zero validity":        r("validity_seconds: 120", "validity_seconds: 0").Replace(yamlBase),
+		"broken yaml":          "a: [",
+		"empty":                "",
 	}
-	for nome, y := range casos {
+	for name, y := range cases {
 		if _, err := Parse([]byte(y)); !errors.Is(err, ErrInvalid) {
-			t.Errorf("%s: esperava ErrInvalid, veio %v", nome, err)
+			t.Errorf("%s: expected ErrInvalid, got %v", name, err)
 		}
 	}
 }
 
-func TestArquivoInexistenteEGrande(t *testing.T) {
-	if _, err := LoadFile(filepath.Join(t.TempDir(), "nao-existe.yaml")); !errors.Is(err, ErrInvalid) {
-		t.Errorf("inexistente: %v", err)
+func TestMissingAndLargeFile(t *testing.T) {
+	if _, err := LoadFile(filepath.Join(t.TempDir(), "does-not-exist.yaml")); !errors.Is(err, ErrInvalid) {
+		t.Errorf("missing: %v", err)
 	}
-	big := filepath.Join(t.TempDir(), "grande.yaml")
+	big := filepath.Join(t.TempDir(), "large.yaml")
 	if err := os.WriteFile(big, []byte("#"+strings.Repeat("x", 70<<10)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := LoadFile(big); !errors.Is(err, ErrInvalid) {
-		t.Errorf("grande: %v", err)
+		t.Errorf("large: %v", err)
 	}
 }
 
-func TestHashEstavelEmFormatacaoEOrdem(t *testing.T) {
+func TestHashStableAcrossFormattingAndOrder(t *testing.T) {
 	base := mustPolicy(t, yamlBase).Hash()
-	mesmas := map[string]string{
-		"comentario":      "# comentario\n" + yamlBase,
-		"ordem de lista":  strings.NewReplacer("[SOL, USDC]", "[USDC, SOL]", destA+", "+destB, destB+", "+destA).Replace(yamlBase),
-		"limite 50.0":     strings.Replace(yamlBase, `"50"`, `"50.000000"`, 1),
-		"estilo de lista": strings.Replace(yamlBase, "assets: [SOL, USDC]", "assets:\n  - SOL\n  - USDC", 1),
+	same := map[string]string{
+		"comment":    "# comment\n" + yamlBase,
+		"list order": strings.NewReplacer("[SOL, USDC]", "[USDC, SOL]", destA+", "+destB, destB+", "+destA).Replace(yamlBase),
+		"limit 50.0": strings.Replace(yamlBase, `"50"`, `"50.000000"`, 1),
+		"list style": strings.Replace(yamlBase, "assets: [SOL, USDC]", "assets:\n  - SOL\n  - USDC", 1),
 	}
-	for nome, y := range mesmas {
+	for name, y := range same {
 		if got := mustPolicy(t, y).Hash(); got != base {
-			t.Errorf("%s: hash mudou sem mudar o significado", nome)
+			t.Errorf("%s: hash changed without changing the meaning", name)
 		}
 	}
 }
 
-func TestHashMudaComQualquerValorQueDecide(t *testing.T) {
+func TestHashChangesWithAnyValueThatDecides(t *testing.T) {
 	base := mustPolicy(t, yamlBase).Hash()
-	muda := map[string]string{
-		"nome":     strings.Replace(yamlBase, "name: teste", "name: outro", 1),
-		"versao":   strings.Replace(yamlBase, "version: 1\nlimits", "version: 2\nlimits", 1),
-		"por op":   strings.Replace(yamlBase, `"50"`, `"51"`, 1),
-		"diario":   strings.Replace(yamlBase, `"200"`, `"201"`, 1),
-		"asset":    strings.Replace(yamlBase, "[SOL, USDC]", "[SOL]", 1),
-		"destino":  strings.Replace(yamlBase, destB, "11111111111111111111111111111111", 1),
-		"idade":    strings.Replace(yamlBase, "max_age_seconds: 60", "max_age_seconds: 61", 1),
-		"skew":     strings.Replace(yamlBase, "max_future_skew_seconds: 5", "max_future_skew_seconds: 6", 1),
-		"validade": strings.Replace(yamlBase, "validity_seconds: 120", "validity_seconds: 121", 1),
+	changes := map[string]string{
+		"name":        strings.Replace(yamlBase, "name: test", "name: other", 1),
+		"version":     strings.Replace(yamlBase, "version: 1\nlimits", "version: 2\nlimits", 1),
+		"per op":      strings.Replace(yamlBase, `"50"`, `"51"`, 1),
+		"daily":       strings.Replace(yamlBase, `"200"`, `"201"`, 1),
+		"asset":       strings.Replace(yamlBase, "[SOL, USDC]", "[SOL]", 1),
+		"destination": strings.Replace(yamlBase, destB, "11111111111111111111111111111111", 1),
+		"age":         strings.Replace(yamlBase, "max_age_seconds: 60", "max_age_seconds: 61", 1),
+		"skew":        strings.Replace(yamlBase, "max_future_skew_seconds: 5", "max_future_skew_seconds: 6", 1),
+		"validity":    strings.Replace(yamlBase, "validity_seconds: 120", "validity_seconds: 121", 1),
 	}
 	seen := map[string]string{base: "base"}
-	for nome, y := range muda {
+	for name, y := range changes {
 		h := mustPolicy(t, y).Hash()
 		if prev, dup := seen[h]; dup {
-			t.Errorf("%s: mesmo hash de %s", nome, prev)
+			t.Errorf("%s: same hash as %s", name, prev)
 		}
-		seen[h] = nome
+		seen[h] = name
 	}
 }
 
-func TestLimiteSemAspasDecidePeloValor(t *testing.T) {
-	// 50 sem aspas e numero YAML; deve ou ser aceito como "50" ou recusado, nunca virar outro valor.
+func TestUnquotedLimitDecidesByValue(t *testing.T) {
+	// An unquoted 50 is a YAML number; it must either be accepted as "50" or refused, never become another value.
 	y := strings.Replace(yamlBase, `"50"`, `50`, 1)
 	p, err := Parse([]byte(y))
 	if err != nil {
 		return
 	}
 	if p.Limits.PerOperationUSD != "50" {
-		t.Fatalf("limite virou %q", p.Limits.PerOperationUSD)
+		t.Fatalf("limit became %q", p.Limits.PerOperationUSD)
 	}
 }

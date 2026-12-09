@@ -13,14 +13,14 @@ import (
 
 const timeLayout = "2006-01-02T15:04:05.000Z"
 
-// Tipos de registro de evidencia produzidos aqui.
+// Evidence record types produced here.
 const (
 	TypeDecision     = "decision"
 	TypePolicyChange = "policy_change"
 )
 
-// Body devolve o corpo do registro de evidencia da decisao: so strings,
-// inteiros, booleanos, listas e mapas (sem float). Rotula as duas redes.
+// Body returns the body of the decision evidence record: only strings,
+// integers, booleans, lists and maps (no float). It labels both networks.
 func (d *Decision) Body() map[string]any {
 	reasons := make([]any, 0, len(d.Reasons))
 	for _, r := range d.Reasons {
@@ -101,21 +101,21 @@ func minU64(a, b uint64) uint64 {
 	return b
 }
 
-// Record sela a decisao como registro de evidencia. Uma decisao BLOCK tambem
-// vira registro: recusar sem deixar rastro seria falha silenciosa.
+// Record seals the decision as an evidence record. A BLOCK decision becomes a
+// record too: refusing without leaving a trace would be a silent failure.
 func (d *Decision) Record(id, prevHash string) (*evidence.Record, error) {
 	return evidence.New(id, TypeDecision, d.DecidedAt, prevHash, d.Body())
 }
 
-// Ledger e o que Register precisa do armazenamento.
+// Ledger is what Register needs from storage.
 type Ledger interface {
 	LastEvidenceOfType(ctx context.Context, typ string) (*evidence.Record, error)
 	AppendEvidence(ctx context.Context, r *evidence.Record) error
 }
 
-// Register garante que a politica em uso esta registrada: se o hash difere do
-// ultimo registrado, grava um policy_change ligando o anterior ao novo. Devolve
-// true quando gravou. Chamar a cada subida.
+// Register makes sure the policy in use is registered: if the hash differs
+// from the last registered one, it stores a policy_change linking the previous
+// one to the new one. It returns true when it stored. Call it on every start.
 func Register(ctx context.Context, l Ledger, p *Policy, id string, now time.Time) (bool, error) {
 	prev := ""
 	last, err := l.LastEvidenceOfType(ctx, TypePolicyChange)
@@ -125,7 +125,7 @@ func Register(ctx context.Context, l Ledger, p *Policy, id string, now time.Time
 		prev, _ = pol["hash"].(string)
 	case errors.Is(err, store.ErrNotFound):
 	default:
-		return false, fmt.Errorf("policy: ler ultimo registro: %w", err)
+		return false, fmt.Errorf("policy: reading the last record: %w", err)
 	}
 	if prev == p.hash {
 		return false, nil
@@ -137,8 +137,8 @@ func Register(ctx context.Context, l Ledger, p *Policy, id string, now time.Time
 		"previous_policy_hash": prev,
 	}
 	if p.auditTol != nil {
-		// A tolerancia fica no registro da politica para o verify conferir
-		// que a decisao usou a que foi registrada.
+		// The tolerance stays in the policy record so verify can check that the
+		// decision used the registered one.
 		body["audit_max_divergence_bps"] = int64(p.Audit.MaxDivergenceBps)
 	}
 	rec, err := evidence.New(id, TypePolicyChange, now, "", body)

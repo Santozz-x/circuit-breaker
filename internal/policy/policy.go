@@ -1,6 +1,6 @@
-// Package policy carrega o arquivo de politica e decide, por regras
-// deterministicas, se uma intencao de transferencia pode seguir. Nada aqui
-// consulta rede, relogio ou LLM: tudo que a decisao usa entra por Inputs.
+// Package policy loads the policy file and decides, by deterministic rules,
+// whether a transfer intent may proceed. Nothing here queries the network, the
+// clock or an LLM: everything the decision uses comes in through Inputs.
 package policy
 
 import (
@@ -23,20 +23,20 @@ import (
 	"circuitbreaker/internal/market"
 )
 
-// ErrInvalid: o arquivo de politica nao e valido. A subida deve falhar.
-var ErrInvalid = errors.New("policy: politica invalida")
+// ErrInvalid: the policy file is not valid. The start must fail.
+var ErrInvalid = errors.New("policy: invalid policy")
 
 const maxFileBytes = 64 << 10
 
 var (
 	nameRe   = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,39}$`)
 	symbolRe = regexp.MustCompile(`^[A-Z0-9]{1,10}$`)
-	// Decimal simples com no maximo 6 casas: sem sinal e sem notacao cientifica.
+	// Plain decimal with at most 6 decimal places: no sign, no scientific notation.
 	usdRe = regexp.MustCompile(`^[0-9]+(\.[0-9]{1,6})?$`)
 )
 
-// Policy e a politica validada. Campos exportados vem do YAML; o resto e
-// derivado na validacao e nao muda depois.
+// Policy is the validated policy. Exported fields come from the YAML; the rest
+// is derived during validation and does not change afterwards.
 type Policy struct {
 	SchemaVersion int           `yaml:"schema_version"`
 	Name          string        `yaml:"name"`
@@ -46,8 +46,8 @@ type Policy struct {
 	Destinations  []string      `yaml:"destinations"`
 	Data          DataRules     `yaml:"data"`
 	Authorization Authorization `yaml:"authorization"`
-	// Audit e opcional: ausente = sem conferencia por segunda fonte. Presente,
-	// o preco so vale se a segunda fonte concordar (T6.1).
+	// Audit is optional: absent = no second-source check. When present, the
+	// price only counts if the second source agrees (T6.1).
 	Audit *AuditRules `yaml:"audit"`
 
 	perOp, daily *big.Rat
@@ -59,33 +59,33 @@ type Policy struct {
 	hash         string
 }
 
-// Limits sao os tetos em USD, como string decimal (ex.: "50" ou "12.5").
+// Limits are the USD ceilings, as decimal strings (e.g. "50" or "12.5").
 type Limits struct {
 	PerOperationUSD string `yaml:"per_operation_usd"`
 	DailyUSD        string `yaml:"daily_usd"`
 }
 
-// DataRules fixam a idade maxima do dado de preco.
+// DataRules fix the maximum age of the price data.
 type DataRules struct {
 	MaxAgeSeconds        int `yaml:"max_age_seconds"`
 	MaxFutureSkewSeconds int `yaml:"max_future_skew_seconds"`
 }
 
-// Authorization fixa por quanto tempo uma aprovacao vale.
+// Authorization fixes how long an approval is valid.
 type Authorization struct {
 	ValiditySeconds int `yaml:"validity_seconds"`
 }
 
-// AuditRules fixa a divergencia maxima aceita entre o preco principal e o da
-// segunda fonte, em pontos-base (100 bps = 1%).
+// AuditRules fixes the maximum divergence accepted between the primary price
+// and the second source price, in basis points (100 bps = 1%).
 type AuditRules struct {
 	MaxDivergenceBps int `yaml:"max_divergence_bps"`
 }
 
-// AuditEnabled diz se a politica exige a conferencia por segunda fonte.
+// AuditEnabled says whether the policy requires the second-source check.
 func (p *Policy) AuditEnabled() bool { return p != nil && p.auditTol != nil }
 
-// AuditMaxDivergenceBps devolve a tolerancia (0 quando a auditoria esta desligada).
+// AuditMaxDivergenceBps returns the tolerance (0 when the audit is off).
 func (p *Policy) AuditMaxDivergenceBps() int64 {
 	if !p.AuditEnabled() {
 		return 0
@@ -93,7 +93,7 @@ func (p *Policy) AuditMaxDivergenceBps() int64 {
 	return int64(p.Audit.MaxDivergenceBps)
 }
 
-// LoadFile le e valida o arquivo. Qualquer problema e erro: falha rapida.
+// LoadFile reads and validates the file. Any problem is an error: fail fast.
 func LoadFile(path string) (*Policy, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -105,13 +105,13 @@ func LoadFile(path string) (*Policy, error) {
 		return nil, fmt.Errorf("%w: %v", ErrInvalid, err)
 	}
 	if len(data) > maxFileBytes {
-		return nil, fmt.Errorf("%w: arquivo acima de %d bytes", ErrInvalid, maxFileBytes)
+		return nil, fmt.Errorf("%w: file above %d bytes", ErrInvalid, maxFileBytes)
 	}
 	return Parse(data)
 }
 
-// Parse valida em modo estrito: campo desconhecido, chave duplicada e mais de
-// um documento sao erros.
+// Parse validates in strict mode: an unknown field, a duplicate key and more
+// than one document are errors.
 func Parse(data []byte) (*Policy, error) {
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
@@ -121,7 +121,7 @@ func Parse(data []byte) (*Policy, error) {
 	}
 	var extra any
 	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
-		return nil, fmt.Errorf("%w: so um documento YAML e permitido", ErrInvalid)
+		return nil, fmt.Errorf("%w: only one YAML document is allowed", ErrInvalid)
 	}
 	if err := checkIntegerFields(data); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrInvalid, err)
@@ -132,7 +132,7 @@ func Parse(data []byte) (*Policy, error) {
 	return &p, nil
 }
 
-// intFields sao os campos que devem ser inteiros no YAML, por caminho.
+// intFields are the fields that must be integers in the YAML, by path.
 var intFields = [][]string{
 	{"schema_version"}, {"version"},
 	{"data", "max_age_seconds"}, {"data", "max_future_skew_seconds"},
@@ -140,9 +140,9 @@ var intFields = [][]string{
 	{"audit", "max_divergence_bps"},
 }
 
-// checkIntegerFields recusa numero nao inteiro (50.5, 5e1, 60.0) num campo
-// inteiro. O decodificador de YAML trunca em silencio (50.5 viraria 50), e uma
-// politica nao pode valer algo diferente do que esta escrita.
+// checkIntegerFields refuses a non-integer number (50.5, 5e1, 60.0) in an
+// integer field. The YAML decoder truncates silently (50.5 would become 50), and
+// a policy cannot be worth something different from what is written.
 func checkIntegerFields(data []byte) error {
 	var raw map[string]any
 	if err := yaml.Unmarshal(data, &raw); err != nil {
@@ -159,10 +159,10 @@ func checkIntegerFields(data []byte) error {
 			cur = m[k]
 		}
 		if cur == nil {
-			continue // ausente: a validacao de cada campo decide
+			continue // absent: the validation of each field decides
 		}
 		if _, ok := cur.(int); !ok {
-			return fmt.Errorf("%s deve ser um numero inteiro", strings.Join(path, "."))
+			return fmt.Errorf("%s must be an integer", strings.Join(path, "."))
 		}
 	}
 	return nil
@@ -170,13 +170,13 @@ func checkIntegerFields(data []byte) error {
 
 func (p *Policy) validate() error {
 	if p.SchemaVersion != 1 {
-		return fmt.Errorf("schema_version %d nao suportada", p.SchemaVersion)
+		return fmt.Errorf("schema_version %d not supported", p.SchemaVersion)
 	}
 	if !nameRe.MatchString(p.Name) {
-		return errors.New("name deve casar [a-z0-9][a-z0-9_-]{0,39}")
+		return errors.New("name must match [a-z0-9][a-z0-9_-]{0,39}")
 	}
 	if p.Version < 1 {
-		return errors.New("version deve ser >= 1")
+		return errors.New("version must be >= 1")
 	}
 	var err error
 	if p.perOp, err = parseUSD("limits.per_operation_usd", p.Limits.PerOperationUSD); err != nil {
@@ -186,46 +186,46 @@ func (p *Policy) validate() error {
 		return err
 	}
 	if p.daily.Cmp(p.perOp) < 0 {
-		return errors.New("limits.daily_usd nao pode ser menor que limits.per_operation_usd")
+		return errors.New("limits.daily_usd cannot be lower than limits.per_operation_usd")
 	}
 	if len(p.Assets) == 0 {
-		return errors.New("assets nao pode ser vazio")
+		return errors.New("assets cannot be empty")
 	}
 	p.assetSet = map[string]bool{}
 	for _, a := range p.Assets {
 		if !symbolRe.MatchString(a) {
-			return fmt.Errorf("assets: simbolo invalido %q", a)
+			return fmt.Errorf("assets: invalid symbol %q", a)
 		}
 		if p.assetSet[a] {
-			return fmt.Errorf("assets: %s repetido", a)
+			return fmt.Errorf("assets: %s repeated", a)
 		}
 		p.assetSet[a] = true
 	}
 	if len(p.Destinations) == 0 {
-		return errors.New("destinations nao pode ser vazio")
+		return errors.New("destinations cannot be empty")
 	}
 	p.destSet = map[string]bool{}
 	for _, d := range p.Destinations {
 		if !market.ValidPubkey(d) {
-			return fmt.Errorf("destinations: %q nao e uma chave publica Solana", d)
+			return fmt.Errorf("destinations: %q is not a Solana public key", d)
 		}
 		if p.destSet[d] {
-			return fmt.Errorf("destinations: %s repetido", d)
+			return fmt.Errorf("destinations: %s repeated", d)
 		}
 		p.destSet[d] = true
 	}
 	if p.Data.MaxAgeSeconds < 1 || p.Data.MaxAgeSeconds > 3600 {
-		return errors.New("data.max_age_seconds fora de 1..3600")
+		return errors.New("data.max_age_seconds outside 1..3600")
 	}
 	if p.Data.MaxFutureSkewSeconds < 0 || p.Data.MaxFutureSkewSeconds > 60 {
-		return errors.New("data.max_future_skew_seconds fora de 0..60")
+		return errors.New("data.max_future_skew_seconds outside 0..60")
 	}
 	if p.Authorization.ValiditySeconds < 1 || p.Authorization.ValiditySeconds > 3600 {
-		return errors.New("authorization.validity_seconds fora de 1..3600")
+		return errors.New("authorization.validity_seconds outside 1..3600")
 	}
 	if p.Audit != nil {
 		if p.Audit.MaxDivergenceBps < 1 || p.Audit.MaxDivergenceBps > 10000 {
-			return errors.New("audit.max_divergence_bps fora de 1..10000")
+			return errors.New("audit.max_divergence_bps outside 1..10000")
 		}
 		p.auditTol = big.NewRat(int64(p.Audit.MaxDivergenceBps), 1)
 	}
@@ -239,17 +239,17 @@ func (p *Policy) validate() error {
 
 func parseUSD(field, s string) (*big.Rat, error) {
 	if !usdRe.MatchString(s) {
-		return nil, fmt.Errorf("%s: %q nao e decimal com ate 6 casas", field, s)
+		return nil, fmt.Errorf("%s: %q is not a decimal with up to 6 places", field, s)
 	}
 	r, _ := new(big.Rat).SetString(s)
 	if r.Sign() <= 0 {
-		return nil, fmt.Errorf("%s deve ser maior que zero", field)
+		return nil, fmt.Errorf("%s must be greater than zero", field)
 	}
 	return r, nil
 }
 
-// seal calcula o hash do conteudo semantico. Comentarios, ordem de listas e
-// formatacao do YAML nao mudam o hash; qualquer valor que muda a decisao muda.
+// seal computes the hash of the semantic content. YAML comments, list order
+// and formatting do not change the hash; any value that changes the decision does.
 func (p *Policy) seal() error {
 	assets := append([]string(nil), p.Assets...)
 	dests := append([]string(nil), p.Destinations...)
@@ -278,8 +278,8 @@ func (p *Policy) seal() error {
 		},
 		"authorization": map[string]any{"validity_seconds": int64(p.Authorization.ValiditySeconds)},
 	}
-	// So entra no conteudo quando ligada: politicas sem auditoria mantem o hash
-	// que ja foi registrado.
+	// Only enters the content when enabled: policies without audit keep the hash
+	// that was already registered.
 	if p.auditTol != nil {
 		content["audit"] = map[string]any{"max_divergence_bps": int64(p.Audit.MaxDivergenceBps)}
 	}
@@ -292,5 +292,5 @@ func (p *Policy) seal() error {
 	return nil
 }
 
-// Hash e o SHA-256 (hex) do conteudo semantico da politica.
+// Hash is the SHA-256 (hex) of the semantic content of the policy.
 func (p *Policy) Hash() string { return p.hash }

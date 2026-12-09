@@ -21,8 +21,8 @@ var (
 	devUSDC  = "Gh9ZwEmdLJ8DscKNTkTqPbNwLNNBjuSzaG9Vp2KGtKJr"
 )
 
-// Ativo de teste com 6 casas e preco 1: amount em unidades minimas = micro-USD,
-// o que deixa os limites exatos faceis de checar.
+// Test asset with 6 decimal places and price 1: amount in minimum units =
+// micro-USD, which makes the exact limits easy to check.
 func usdc() market.Asset {
 	return market.Asset{Symbol: "USDC", DevnetMint: devUSDC, MainnetMint: usdcMain, Decimals: 6}
 }
@@ -35,7 +35,7 @@ func quoteAt(age time.Duration, price string) *market.Quote {
 
 func good() Inputs {
 	return Inputs{
-		Intent:        Intent{RequestID: "req-1", Agent: "agente-a", Symbol: "USDC", Amount: 10_000_000, Destination: destA},
+		Intent:        Intent{RequestID: "req-1", Agent: "agent-a", Symbol: "USDC", Amount: 10_000_000, Destination: destA},
 		Asset:         usdc(),
 		Quote:         quoteAt(5*time.Second, "1"),
 		DailySpentUSD: big.NewRat(0, 1),
@@ -51,133 +51,133 @@ func codes(d Decision) string {
 	return strings.Join(c, ",")
 }
 
-func TestAprova(t *testing.T) {
+func TestApproves(t *testing.T) {
 	p := mustPolicy(t, yamlBase)
 	d := p.Evaluate(good())
 	if d.Verdict != Approve || len(d.Reasons) != 0 {
 		t.Fatalf("%s %v", d.Verdict, d.Reasons)
 	}
 	if d.ValueUSD == nil || d.ValueUSD.Cmp(big.NewRat(10, 1)) != 0 {
-		t.Errorf("valor: %v", d.ValueUSD)
+		t.Errorf("value: %v", d.ValueUSD)
 	}
 	if d.ExpiresAt == nil || !d.ExpiresAt.Equal(t0.Add(120*time.Second)) {
-		t.Errorf("validade: %v", d.ExpiresAt)
+		t.Errorf("validity: %v", d.ExpiresAt)
 	}
-	if d.PolicyHash != p.Hash() || d.PolicyName != "teste" || d.PolicyVersion != 1 {
-		t.Errorf("politica na decisao: %+v", d)
+	if d.PolicyHash != p.Hash() || d.PolicyName != "test" || d.PolicyVersion != 1 {
+		t.Errorf("policy in the decision: %+v", d)
 	}
 }
 
-func TestRegras(t *testing.T) {
+func TestRules(t *testing.T) {
 	p := mustPolicy(t, yamlBase)
-	casos := []struct {
-		nome string
+	cases := []struct {
+		name string
 		mut  func(in *Inputs)
-		want string // codigos esperados, na ordem; "" = APPROVE
+		want string // expected codes, in order; "" = APPROVE
 	}{
-		{"limite por operacao exato passa", func(in *Inputs) { in.Intent.Amount = 50_000_000 }, ""},
-		{"limite por operacao + 1 micro bloqueia", func(in *Inputs) { in.Intent.Amount = 50_000_001 }, CodeLimitPerOperation},
-		{"diario exato passa", func(in *Inputs) { in.Intent.Amount = 50_000_000; in.DailySpentUSD = big.NewRat(150, 1) }, ""},
-		{"diario + 1 micro bloqueia", func(in *Inputs) {
+		{"exact per-operation limit passes", func(in *Inputs) { in.Intent.Amount = 50_000_000 }, ""},
+		{"per-operation limit + 1 micro blocks", func(in *Inputs) { in.Intent.Amount = 50_000_001 }, CodeLimitPerOperation},
+		{"exact daily limit passes", func(in *Inputs) { in.Intent.Amount = 50_000_000; in.DailySpentUSD = big.NewRat(150, 1) }, ""},
+		{"daily limit + 1 micro blocks", func(in *Inputs) {
 			in.Intent.Amount = 50_000_000
 			in.DailySpentUSD = new(big.Rat).SetFrac64(150_000_001, 1_000_000)
 		}, CodeLimitDaily},
-		{"diario e por operacao juntos", func(in *Inputs) { in.Intent.Amount = 60_000_000; in.DailySpentUSD = big.NewRat(150, 1) },
+		{"daily and per-operation together", func(in *Inputs) { in.Intent.Amount = 60_000_000; in.DailySpentUSD = big.NewRat(150, 1) },
 			CodeLimitPerOperation + "," + CodeLimitDaily},
-		{"quantidade zero", func(in *Inputs) { in.Intent.Amount = 0 }, CodeAmountInvalid},
-		{"quantidade acima do seguro", func(in *Inputs) { in.Intent.Amount = 1 << 53 }, CodeAmountInvalid},
-		{"ativo fora da politica", func(in *Inputs) { in.Intent.Symbol = "DOGE"; in.Asset.Symbol = "DOGE" }, CodeAssetNotAllowed},
-		{"ativo resolvido diferente do pedido", func(in *Inputs) { in.Asset.Symbol = "SOL" }, CodeAssetNotAllowed},
-		{"destino fora da allowlist", func(in *Inputs) { in.Intent.Destination = "11111111111111111111111111111111" }, CodeDestinationNotAllow},
-		{"destino nao e chave", func(in *Inputs) { in.Intent.Destination = "xxx" }, CodeDestinationInvalid},
-		{"dado com idade exatamente no maximo", func(in *Inputs) { in.Quote = quoteAt(60*time.Second, "1") }, ""},
-		{"dado 1 ms alem do maximo", func(in *Inputs) { in.Quote = quoteAt(60*time.Second+time.Millisecond, "1") }, market.ReasonStaleData},
-		{"dado sem instante da fonte", func(in *Inputs) { q := quoteAt(0, "1"); q.SourceTime = nil; in.Quote = q }, market.ReasonMissingTimestamp},
-		{"dado do futuro", func(in *Inputs) { in.Quote = quoteAt(-6*time.Second, "1") }, market.ReasonFutureTimestamp},
-		{"preco de outro mint", func(in *Inputs) {
+		{"zero amount", func(in *Inputs) { in.Intent.Amount = 0 }, CodeAmountInvalid},
+		{"amount above the safe limit", func(in *Inputs) { in.Intent.Amount = 1 << 53 }, CodeAmountInvalid},
+		{"asset outside the policy", func(in *Inputs) { in.Intent.Symbol = "DOGE"; in.Asset.Symbol = "DOGE" }, CodeAssetNotAllowed},
+		{"resolved asset differs from the requested one", func(in *Inputs) { in.Asset.Symbol = "SOL" }, CodeAssetNotAllowed},
+		{"destination outside the allowlist", func(in *Inputs) { in.Intent.Destination = "11111111111111111111111111111111" }, CodeDestinationNotAllow},
+		{"destination is not a key", func(in *Inputs) { in.Intent.Destination = "xxx" }, CodeDestinationInvalid},
+		{"data with age exactly at the maximum", func(in *Inputs) { in.Quote = quoteAt(60*time.Second, "1") }, ""},
+		{"data 1 ms beyond the maximum", func(in *Inputs) { in.Quote = quoteAt(60*time.Second+time.Millisecond, "1") }, market.ReasonStaleData},
+		{"data without a source timestamp", func(in *Inputs) { q := quoteAt(0, "1"); q.SourceTime = nil; in.Quote = q }, market.ReasonMissingTimestamp},
+		{"data from the future", func(in *Inputs) { in.Quote = quoteAt(-6*time.Second, "1") }, market.ReasonFutureTimestamp},
+		{"price of another mint", func(in *Inputs) {
 			q := quoteAt(0, "1")
 			q.MainnetMint = "So11111111111111111111111111111111111111112"
 			in.Quote = q
 		}, CodeQuoteMismatch},
-		{"sem cobertura", func(in *Inputs) { in.Quote = nil; in.QuoteErr = fmt.Errorf("x: %w", market.ErrNoCoverage) }, market.ReasonNoCoverage},
+		{"no coverage", func(in *Inputs) { in.Quote = nil; in.QuoteErr = fmt.Errorf("x: %w", market.ErrNoCoverage) }, market.ReasonNoCoverage},
 	}
-	for _, c := range casos {
+	for _, c := range cases {
 		in := good()
 		c.mut(&in)
 		d := p.Evaluate(in)
 		want := c.want
 		if want == "" {
 			if d.Verdict != Approve {
-				t.Errorf("%s: esperava APPROVE, veio %s (%s)", c.nome, d.Verdict, codes(d))
+				t.Errorf("%s: expected APPROVE, got %s (%s)", c.name, d.Verdict, codes(d))
 			}
 			continue
 		}
 		if d.Verdict != Block || codes(d) != want {
-			t.Errorf("%s: esperava BLOCK[%s], veio %s[%s]", c.nome, want, d.Verdict, codes(d))
+			t.Errorf("%s: expected BLOCK[%s], got %s[%s]", c.name, want, d.Verdict, codes(d))
 		}
 		if d.ExpiresAt != nil || d.Authorized(t0) {
-			t.Errorf("%s: BLOCK nao pode ter validade nem autorizar", c.nome)
+			t.Errorf("%s: BLOCK cannot have a validity or authorize", c.name)
 		}
 	}
 }
 
-// ---------- FALHA INJETADA: falha de dado, de gasto e de politica ----------
+// ---------- INJECTED FAILURE: data, spend and policy failures ----------
 
-func TestFalhaInjetadaNuncaAutoriza(t *testing.T) {
+func TestInjectedFailureNeverAuthorizes(t *testing.T) {
 	p := mustPolicy(t, yamlBase)
-	falhas := map[string]struct {
+	failures := map[string]struct {
 		pol  *Policy
 		mut  func(in *Inputs)
 		code string
 	}{
-		"FALHA INJETADA: politica ausente":   {nil, func(in *Inputs) {}, CodePolicyUnavailable},
-		"FALHA INJETADA: Coingecko caiu":     {p, func(in *Inputs) { in.Quote = nil; in.QuoteErr = errors.New("connection refused") }, CodeDataUnavailable},
-		"FALHA INJETADA: preco ausente":      {p, func(in *Inputs) { in.Quote = nil }, CodeDataUnavailable},
-		"FALHA INJETADA: erro e preco":       {p, func(in *Inputs) { in.QuoteErr = errors.New("parcial") }, CodeDataUnavailable},
-		"FALHA INJETADA: gasto do dia":       {p, func(in *Inputs) { in.SpentErr = errors.New("banco fora") }, CodeSpendUnknown},
-		"FALHA INJETADA: gasto desconhecido": {p, func(in *Inputs) { in.DailySpentUSD = nil }, CodeSpendUnknown},
-		"FALHA INJETADA: gasto negativo":     {p, func(in *Inputs) { in.DailySpentUSD = big.NewRat(-1, 1) }, CodeSpendUnknown},
-		"FALHA INJETADA: preco invalido":     {p, func(in *Inputs) { in.Quote = quoteAt(0, "abc") }, CodeDataUnavailable},
-		"FALHA INJETADA: relogio zerado":     {p, func(in *Inputs) { in.Now = time.Time{} }, ""},
+		"INJECTED FAILURE: policy missing":  {nil, func(in *Inputs) {}, CodePolicyUnavailable},
+		"INJECTED FAILURE: Coingecko down":  {p, func(in *Inputs) { in.Quote = nil; in.QuoteErr = errors.New("connection refused") }, CodeDataUnavailable},
+		"INJECTED FAILURE: price missing":   {p, func(in *Inputs) { in.Quote = nil }, CodeDataUnavailable},
+		"INJECTED FAILURE: error and price": {p, func(in *Inputs) { in.QuoteErr = errors.New("partial") }, CodeDataUnavailable},
+		"INJECTED FAILURE: daily spend":     {p, func(in *Inputs) { in.SpentErr = errors.New("database down") }, CodeSpendUnknown},
+		"INJECTED FAILURE: spend unknown":   {p, func(in *Inputs) { in.DailySpentUSD = nil }, CodeSpendUnknown},
+		"INJECTED FAILURE: negative spend":  {p, func(in *Inputs) { in.DailySpentUSD = big.NewRat(-1, 1) }, CodeSpendUnknown},
+		"INJECTED FAILURE: invalid price":   {p, func(in *Inputs) { in.Quote = quoteAt(0, "abc") }, CodeDataUnavailable},
+		"INJECTED FAILURE: zeroed clock":    {p, func(in *Inputs) { in.Now = time.Time{} }, ""},
 	}
-	for nome, f := range falhas {
+	for name, f := range failures {
 		in := good()
 		f.mut(&in)
 		d := f.pol.Evaluate(in)
 		if d.Verdict != Block {
-			t.Errorf("%s: veio %s", nome, d.Verdict)
+			t.Errorf("%s: got %s", name, d.Verdict)
 			continue
 		}
 		if f.code != "" && !strings.Contains(codes(d), f.code) {
-			t.Errorf("%s: faltou %s em [%s]", nome, f.code, codes(d))
+			t.Errorf("%s: missing %s in [%s]", name, f.code, codes(d))
 		}
 		if d.Authorized(t0) {
-			t.Errorf("%s: autorizou", nome)
+			t.Errorf("%s: authorized", name)
 		}
-		// Toda recusa vira registro de evidencia valido.
-		rec, err := d.Record("dec-"+strings.ReplaceAll(nome, " ", "_"), "")
+		// Every refusal becomes a valid evidence record.
+		rec, err := d.Record("dec-"+strings.ReplaceAll(name, " ", "_"), "")
 		if err != nil {
-			t.Errorf("%s: recusa sem registro: %v", nome, err)
+			t.Errorf("%s: refusal without a record: %v", name, err)
 		} else if err := rec.Verify(); err != nil {
-			t.Errorf("%s: %v", nome, err)
+			t.Errorf("%s: %v", name, err)
 		}
 	}
 }
 
-func TestFalhaInjetadaPanicoViraBlock(t *testing.T) {
-	// Politica sem validar (campos internos nulos) faz a avaliacao entrar em panico.
+func TestInjectedFailurePanicBecomesBlock(t *testing.T) {
+	// An unvalidated policy (nil internal fields) makes the evaluation panic.
 	d := (&Policy{assetSet: map[string]bool{"USDC": true}, destSet: map[string]bool{destA: true}}).Evaluate(good())
 	if d.Verdict != Block || !strings.Contains(codes(d), CodeInternalError) {
-		t.Fatalf("esperava BLOCK com INTERNAL_ERROR, veio %s [%s]", d.Verdict, codes(d))
+		t.Fatalf("expected BLOCK with INTERNAL_ERROR, got %s [%s]", d.Verdict, codes(d))
 	}
 	if d.Authorized(t0) || d.ExpiresAt != nil || d.ValueUSD != nil {
-		t.Error("decisao com panico nao pode autorizar")
+		t.Error("a decision with a panic cannot authorize")
 	}
 }
 
-// Propriedade: sob milhares de entradas aleatorias, APPROVE so aparece com todas
-// as entradas validas e todas as regras checadas.
-func TestPropriedadeApproveSoComTudoValido(t *testing.T) {
+// Property: under thousands of random inputs, APPROVE only appears with every
+// input valid and every rule checked.
+func TestPropertyApproveOnlyWhenEverythingIsValid(t *testing.T) {
 	p := mustPolicy(t, yamlBase)
 	rng := rand.New(rand.NewSource(20261208))
 	dests := []string{destA, destB, "11111111111111111111111111111111", "", "lixo"}
@@ -222,7 +222,7 @@ func TestPropriedadeApproveSoComTudoValido(t *testing.T) {
 		d := p.Evaluate(in)
 		if d.Verdict == Block {
 			if d.Authorized(t0) {
-				t.Fatalf("BLOCK autorizou: %+v", in)
+				t.Fatalf("BLOCK authorized: %+v", in)
 			}
 			continue
 		}
@@ -231,52 +231,52 @@ func TestPropriedadeApproveSoComTudoValido(t *testing.T) {
 		okQuote := in.Quote != nil && in.QuoteErr == nil && in.Quote.MainnetMint == usdcMain &&
 			in.Quote.SourceTime != nil && p.fresh.Check(in.Quote, in.Now) == nil
 		okSpent := in.SpentErr == nil && in.DailySpentUSD != nil && in.DailySpentUSD.Sign() >= 0
-		// O motor confia no Asset que o chamador resolveu na allowlist de ativos;
-		// ele confere que o simbolo bate com o pedido e esta na politica.
+		// The engine trusts the Asset the caller resolved from the asset allowlist;
+		// it checks that the symbol matches the request and is in the policy.
 		okNames := in.Intent.Symbol == in.Asset.Symbol && (in.Intent.Symbol == "USDC" || in.Intent.Symbol == "SOL") &&
 			(in.Intent.Destination == destA || in.Intent.Destination == destB)
 		if !(okAmount && okQuote && okSpent && okNames) || len(d.Reasons) != 0 || d.ValueUSD == nil || d.ExpiresAt == nil {
-			t.Fatalf("APPROVE indevido: %+v -> %+v", in, d)
+			t.Fatalf("improper APPROVE: %+v -> %+v", in, d)
 		}
 		if d.ValueUSD.Cmp(big.NewRat(50, 1)) > 0 ||
 			new(big.Rat).Add(in.DailySpentUSD, d.ValueUSD).Cmp(big.NewRat(200, 1)) > 0 {
-			t.Fatalf("APPROVE acima do limite: %v + %v", in.DailySpentUSD, d.ValueUSD)
+			t.Fatalf("APPROVE above the limit: %v + %v", in.DailySpentUSD, d.ValueUSD)
 		}
 	}
 	if approves < 500 {
-		t.Fatalf("o gerador quase nao aprova (%d); a propriedade ficou fraca", approves)
+		t.Fatalf("the generator almost never approves (%d); the property became weak", approves)
 	}
-	t.Logf("%d aprovacoes verificadas em 30000 entradas", approves)
+	t.Logf("%d approvals verified over 30000 inputs", approves)
 }
 
-// ---------- validade da autorizacao ----------
+// ---------- authorization validity ----------
 
-func TestAutorizacaoVenceNaFronteira(t *testing.T) {
+func TestAuthorizationExpiresAtTheBoundary(t *testing.T) {
 	p := mustPolicy(t, yamlBase)
 	d := p.Evaluate(good())
-	casos := []struct {
+	cases := []struct {
 		at   time.Time
 		want bool
 	}{
 		{t0, true},
-		{t0.Add(120 * time.Second), true}, // exatamente na validade
+		{t0.Add(120 * time.Second), true}, // exactly at the validity
 		{t0.Add(120*time.Second + time.Millisecond), false},
-		{t0.Add(-time.Millisecond), false}, // antes de ser decidida
+		{t0.Add(-time.Millisecond), false}, // before being decided
 	}
-	for _, c := range casos {
+	for _, c := range cases {
 		if got := d.Authorized(c.at); got != c.want {
-			t.Errorf("em %v: got %v, want %v", c.at.Sub(t0), got, c.want)
+			t.Errorf("at %v: got %v, want %v", c.at.Sub(t0), got, c.want)
 		}
 	}
 	var nilD *Decision
 	if nilD.Authorized(t0) || (&Decision{Verdict: Approve}).Authorized(t0) {
-		t.Error("decisao nula ou sem validade nao pode autorizar")
+		t.Error("a nil decision or one without validity cannot authorize")
 	}
 }
 
-// ---------- evidencia ----------
+// ---------- evidence ----------
 
-func TestRegistroDaDecisao(t *testing.T) {
+func TestDecisionRecord(t *testing.T) {
 	p := mustPolicy(t, yamlBase)
 	d := p.Evaluate(good())
 	rec, err := d.Record("dec-1", "")
@@ -290,44 +290,44 @@ func TestRegistroDaDecisao(t *testing.T) {
 	b := rec.Body
 	asset := b["asset"].(map[string]any)
 	if asset["execution_network"] != "devnet" || asset["valuation_network"] != "mainnet" || asset["mainnet_mint"] != usdcMain {
-		t.Errorf("rotulos de rede: %+v", asset)
+		t.Errorf("network labels: %+v", asset)
 	}
 	pol := b["policy"].(map[string]any)
 	if pol["hash"] != p.Hash() || pol["version"] != int64(1) {
-		t.Errorf("politica no registro: %+v", pol)
+		t.Errorf("policy in the record: %+v", pol)
 	}
 	val := b["valuation"].(map[string]any)
 	if val["value_usd"] != "10.000000" || val["price_usd"] != "1" || val["quote_call_id"] != "cg_test" {
-		t.Errorf("valoracao: %+v", val)
+		t.Errorf("valuation: %+v", val)
 	}
 	if b["verdict"] != "APPROVE" || b["expires_at"] != "2026-12-08T12:02:00.000Z" {
-		t.Errorf("veredito/validade: %v %v", b["verdict"], b["expires_at"])
+		t.Errorf("verdict/validity: %v %v", b["verdict"], b["expires_at"])
 	}
 }
 
-// Se a evidencia nao puder ser gravada, a decisao nao pode seguir: o erro sobe.
-func TestTextoInvalidoNaoVirouEvidenciaSilenciosa(t *testing.T) {
+// If the evidence cannot be stored, the decision cannot proceed: the error propagates.
+func TestInvalidTextDoesNotBecomeSilentEvidence(t *testing.T) {
 	in := good()
-	in.Intent.Agent = "agente\xff"
+	in.Intent.Agent = "agent\xff"
 	d := mustPolicy(t, yamlBase).Evaluate(in)
 	if _, err := d.Record("dec-x", ""); !errors.Is(err, evidence.ErrInvalidUTF8) {
-		t.Fatalf("esperava ErrInvalidUTF8, veio %v", err)
+		t.Fatalf("expected ErrInvalidUTF8, got %v", err)
 	}
 }
 
-func TestDetalheDeErroExternoEhSaneado(t *testing.T) {
+func TestExternalErrorDetailIsSanitized(t *testing.T) {
 	in := good()
-	in.Quote, in.QuoteErr = nil, errors.New("corpo cortado "+string([]byte{0xe2, 0x82})+strings.Repeat("x", 500))
+	in.Quote, in.QuoteErr = nil, errors.New("truncated body "+string([]byte{0xe2, 0x82})+strings.Repeat("x", 500))
 	d := mustPolicy(t, yamlBase).Evaluate(in)
 	if _, err := d.Record("dec-y", ""); err != nil {
-		t.Fatalf("detalhe com UTF-8 invalido derrubou a evidencia: %v", err)
+		t.Fatalf("detail with invalid UTF-8 broke the evidence: %v", err)
 	}
 	if len([]rune(d.Reasons[0].Detail)) > 304 {
-		t.Errorf("detalhe longo demais: %d", len([]rune(d.Reasons[0].Detail)))
+		t.Errorf("detail too long: %d", len([]rune(d.Reasons[0].Detail)))
 	}
 }
 
-func TestRegistrarPoliticaGravaMudanca(t *testing.T) {
+func TestRegisterPolicyStoresChange(t *testing.T) {
 	st, err := store.Open(":memory:")
 	if err != nil {
 		t.Fatal(err)
@@ -337,14 +337,14 @@ func TestRegistrarPoliticaGravaMudanca(t *testing.T) {
 	p1 := mustPolicy(t, yamlBase)
 
 	if ch, err := Register(ctx, st, p1, "pol-1", t0); err != nil || !ch {
-		t.Fatalf("primeira: %v %v", ch, err)
+		t.Fatalf("first: %v %v", ch, err)
 	}
 	if ch, err := Register(ctx, st, p1, "pol-2", t0); err != nil || ch {
-		t.Fatalf("mesma politica nao deve gravar de novo: %v %v", ch, err)
+		t.Fatalf("the same policy must not be stored again: %v %v", ch, err)
 	}
 	p2 := mustPolicy(t, strings.Replace(yamlBase, `"50"`, `"60"`, 1))
 	if ch, err := Register(ctx, st, p2, "pol-3", t0.Add(time.Hour)); err != nil || !ch {
-		t.Fatalf("mudanca: %v %v", ch, err)
+		t.Fatalf("change: %v %v", ch, err)
 	}
 	last, err := st.LastEvidenceOfType(ctx, TypePolicyChange)
 	if err != nil {
@@ -352,10 +352,10 @@ func TestRegistrarPoliticaGravaMudanca(t *testing.T) {
 	}
 	pol := last.Body["policy"].(map[string]any)
 	if last.ID != "pol-3" || pol["hash"] != p2.Hash() || last.Body["previous_policy_hash"] != p1.Hash() {
-		t.Errorf("registro da mudanca: %+v", last)
+		t.Errorf("change record: %+v", last)
 	}
 	all, _ := st.ListEvidence(ctx)
 	if len(all) != 2 {
-		t.Errorf("esperava 2 registros, vieram %d", len(all))
+		t.Errorf("expected 2 records, got %d", len(all))
 	}
 }

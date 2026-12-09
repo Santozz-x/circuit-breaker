@@ -10,14 +10,14 @@ import (
 	"circuitbreaker/internal/market"
 )
 
-// Estados da auditoria por segunda fonte (T6.1), como gravados na evidencia.
+// Second-source audit states (T6.1), as recorded in the evidence.
 const (
 	AuditOK          = "OK"
 	AuditDivergent   = "DIVERGENT"
 	AuditUnavailable = "UNAVAILABLE"
 )
 
-// Verdict e o resultado da politica. REVIEW entra na T3.6.
+// Verdict is the policy result. REVIEW arrives in T3.6.
 type Verdict string
 
 const (
@@ -25,7 +25,7 @@ const (
 	Block   Verdict = "BLOCK"
 )
 
-// Codigos de motivo estaveis (entram na evidencia; nao renomear).
+// Stable reason codes (they go into the evidence; do not rename).
 const (
 	CodePolicyUnavailable   = "POLICY_UNAVAILABLE"
 	CodeInternalError       = "INTERNAL_ERROR"
@@ -40,22 +40,22 @@ const (
 	CodeSpendUnknown        = "SPEND_UNKNOWN"
 	CodeAuditUnavailable    = "AUDIT_UNAVAILABLE"
 	CodePriceDivergence     = "PRICE_DIVERGENCE"
-	// NO_COVERAGE, STALE_DATA, MISSING_TIMESTAMP e FUTURE_TIMESTAMP vem do
-	// pacote market.
+	// NO_COVERAGE, STALE_DATA, MISSING_TIMESTAMP and FUTURE_TIMESTAMP come from
+	// the market package.
 )
 
-// maxSafeAmount mantem o valor dentro do que a evidencia consegue gravar
-// (inteiro seguro de 2^53-1).
+// maxSafeAmount keeps the value within what the evidence can store
+// (safe integer 2^53-1).
 const maxSafeAmount = 1<<53 - 1
 
-// Reason e um motivo de recusa.
+// Reason is a refusal reason.
 type Reason struct {
 	Code   string
 	Detail string
 }
 
-// Intent e a intencao ja normalizada (a API da T3.1 produz isto). Amount em
-// unidades minimas do ativo.
+// Intent is the already normalized intent (the T3.1 API produces it). Amount
+// is in minimum units of the asset.
 type Intent struct {
 	RequestID   string
 	Agent       string
@@ -64,49 +64,49 @@ type Intent struct {
 	Destination string
 }
 
-// Inputs reune tudo que a decisao usa. Falhas entram como erro (QuoteErr,
-// SpentErr), nunca como ausencia silenciosa: ausencia e falha.
+// Inputs gathers everything the decision uses. Failures come in as errors
+// (QuoteErr, SpentErr), never as silent absence: absence is failure.
 type Inputs struct {
 	Intent        Intent
 	Asset         market.Asset
 	Quote         *market.Quote
 	QuoteErr      error
-	DailySpentUSD *big.Rat // ja gasto/aprovado na janela diaria
+	DailySpentUSD *big.Rat // already spent/approved in the daily window
 	SpentErr      error
-	// Audit e a conferencia por segunda fonte; so conta se a politica a exige.
-	// Nil com a auditoria exigida e falha, nunca "sem restricao".
+	// Audit is the second-source check; it only counts if the policy requires
+	// it. Nil with the audit required is a failure, never "no restriction".
 	Audit *market.Audit
 	Now   time.Time
 }
 
-// Decision e o resultado completo, com o que e preciso para gravar evidencia.
+// Decision is the full result, with what is needed to record evidence.
 type Decision struct {
 	Verdict   Verdict
 	Reasons   []Reason
 	Inputs    Inputs
-	ValueUSD  *big.Rat // nil quando nao foi possivel valorar
+	ValueUSD  *big.Rat // nil when valuation was not possible
 	DecidedAt time.Time
-	ExpiresAt *time.Time // so em APPROVE
+	ExpiresAt *time.Time // only on APPROVE
 
 	PolicyName    string
 	PolicyVersion int
 	PolicyHash    string
 
-	// Auditoria (T6.1): vazio quando a politica nao a exige ou o preco
-	// principal nao pode ser usado.
+	// Audit (T6.1): empty when the policy does not require it or the primary
+	// price cannot be used.
 	AuditStatus        string
 	AuditToleranceBps  int64
-	AuditDivergenceBps *big.Rat // recalculado aqui, nunca copiado do chamador
+	AuditDivergenceBps *big.Rat // recomputed here, never copied from the caller
 }
 
-// Evaluate aplica a politica. Falha fechada: o veredito so e APPROVE se todas
-// as regras passaram de forma explicita. Nil, erro, dado ausente ou panico
-// viram BLOCK com motivo.
+// Evaluate applies the policy. Fail closed: the verdict is only APPROVE if
+// every rule passed explicitly. Nil, an error, missing data or a panic become
+// BLOCK with a reason.
 func (p *Policy) Evaluate(in Inputs) (d Decision) {
 	d = Decision{Inputs: in, DecidedAt: in.Now.UTC()}
 	if p == nil {
 		d.Verdict = Block
-		d.Reasons = []Reason{{CodePolicyUnavailable, "politica ausente"}}
+		d.Reasons = []Reason{{CodePolicyUnavailable, "policy missing"}}
 		return d
 	}
 	d.PolicyName, d.PolicyVersion, d.PolicyHash = p.Name, p.Version, p.hash
@@ -115,7 +115,7 @@ func (p *Policy) Evaluate(in Inputs) (d Decision) {
 			d.Verdict = Block
 			d.ValueUSD = nil
 			d.ExpiresAt = nil
-			d.Reasons = append(d.Reasons, Reason{CodeInternalError, cleanDetail(fmt.Sprintf("falha interna na avaliacao: %v", r))})
+			d.Reasons = append(d.Reasons, Reason{CodeInternalError, cleanDetail(fmt.Sprintf("internal failure during evaluation: %v", r))})
 		}
 	}()
 	p.evaluate(&d)
@@ -135,35 +135,35 @@ func (p *Policy) evaluate(d *Decision) {
 		d.Reasons = append(d.Reasons, Reason{code, cleanDetail(fmt.Sprintf(format, a...))})
 	}
 
-	// 1. Intencao.
+	// 1. Intent.
 	if in.Intent.Amount == 0 {
-		add(CodeAmountInvalid, "quantidade zero")
+		add(CodeAmountInvalid, "zero amount")
 	} else if in.Intent.Amount > maxSafeAmount {
-		add(CodeAmountInvalid, "quantidade acima de %d unidades minimas", int64(maxSafeAmount))
+		add(CodeAmountInvalid, "amount above %d minimum units", int64(maxSafeAmount))
 	}
 	if !market.ValidPubkey(in.Intent.Destination) {
-		add(CodeDestinationInvalid, "destino nao e uma chave publica Solana")
+		add(CodeDestinationInvalid, "destination is not a Solana public key")
 	} else if !p.destSet[in.Intent.Destination] {
-		add(CodeDestinationNotAllow, "destino fora da allowlist da politica")
+		add(CodeDestinationNotAllow, "destination outside the policy allowlist")
 	}
 	if !p.assetSet[in.Intent.Symbol] {
-		add(CodeAssetNotAllowed, "ativo %q fora da allowlist da politica", in.Intent.Symbol)
+		add(CodeAssetNotAllowed, "asset %q outside the policy allowlist", in.Intent.Symbol)
 	}
 	if p.assetSet[in.Intent.Symbol] && in.Asset.Symbol != in.Intent.Symbol {
-		add(CodeAssetNotAllowed, "ativo resolvido (%q) diferente do pedido (%q)", in.Asset.Symbol, in.Intent.Symbol)
+		add(CodeAssetNotAllowed, "resolved asset (%q) differs from the requested one (%q)", in.Asset.Symbol, in.Intent.Symbol)
 	}
 
-	// 2. Dado de preco: ausencia ou erro e falha, nunca "sem restricao".
+	// 2. Price data: absence or an error is a failure, never "no restriction".
 	usable := false
 	switch {
 	case in.QuoteErr != nil && errors.Is(in.QuoteErr, market.ErrNoCoverage):
-		add(market.ReasonNoCoverage, "sem preco para o ativo na Coingecko")
+		add(market.ReasonNoCoverage, "no price for the asset on Coingecko")
 	case in.QuoteErr != nil:
-		add(CodeDataUnavailable, "falha ao obter preco: %v", in.QuoteErr)
+		add(CodeDataUnavailable, "failed to obtain the price: %v", in.QuoteErr)
 	case in.Quote == nil:
-		add(CodeDataUnavailable, "preco ausente")
+		add(CodeDataUnavailable, "price missing")
 	case in.Quote.MainnetMint != in.Asset.MainnetMint:
-		add(CodeQuoteMismatch, "preco e de outro mint (%s)", in.Quote.MainnetMint)
+		add(CodeQuoteMismatch, "price belongs to another mint (%s)", in.Quote.MainnetMint)
 	default:
 		usable = true
 		if v := p.fresh.Check(in.Quote, in.Now); v != nil {
@@ -171,42 +171,43 @@ func (p *Policy) evaluate(d *Decision) {
 		}
 	}
 
-	// 2b. Segunda fonte: so apertar. Divergencia ou indisponibilidade bloqueiam.
+	// 2b. Second source: it can only tighten. Divergence or unavailability block.
 	if usable && p.auditTol != nil {
 		p.evaluateAudit(d, add)
 	}
 
-	// 3. Valor e limites, sobre o preco que temos.
+	// 3. Value and limits, over the price we have.
 	if usable && in.Intent.Amount > 0 && in.Intent.Amount <= maxSafeAmount {
 		value, err := market.USDValue(in.Intent.Amount, in.Asset.Decimals, in.Quote.PriceUSD)
 		if err != nil {
-			add(CodeDataUnavailable, "nao foi possivel valorar: %v", err)
+			add(CodeDataUnavailable, "could not value: %v", err)
 		} else {
 			d.ValueUSD = value
 			if value.Cmp(p.perOp) > 0 {
-				add(CodeLimitPerOperation, "valor %s USD acima do limite por operacao %s USD",
+				add(CodeLimitPerOperation, "value %s USD above the per-operation limit %s USD",
 					market.FormatUSD(value, 6), market.FormatUSD(p.perOp, 6))
 			}
 			switch {
 			case in.SpentErr != nil:
-				add(CodeSpendUnknown, "falha ao obter o gasto do dia: %v", in.SpentErr)
+				add(CodeSpendUnknown, "failed to obtain the daily spend: %v", in.SpentErr)
 			case in.DailySpentUSD == nil || in.DailySpentUSD.Sign() < 0:
-				add(CodeSpendUnknown, "gasto do dia desconhecido")
+				add(CodeSpendUnknown, "daily spend unknown")
 			default:
 				total := new(big.Rat).Add(in.DailySpentUSD, value)
 				if total.Cmp(p.daily) > 0 {
-					add(CodeLimitDaily, "gasto do dia seria %s USD, limite %s USD",
+					add(CodeLimitDaily, "daily spend would be %s USD, limit %s USD",
 						market.FormatUSD(total, 6), market.FormatUSD(p.daily, 6))
 				}
 			}
 		}
 	} else if in.SpentErr != nil || in.DailySpentUSD == nil {
-		add(CodeSpendUnknown, "gasto do dia desconhecido")
+		add(CodeSpendUnknown, "daily spend unknown")
 	}
 }
 
-// evaluateAudit confere o preco principal contra a segunda fonte. A divergencia
-// e recalculada dos dois precos: o numero que o chamador trouxe nao entra na conta.
+// evaluateAudit checks the primary price against the second source. The
+// divergence is recomputed from the two prices: the number the caller brought
+// is not used.
 func (p *Policy) evaluateAudit(d *Decision, add func(code, format string, a ...any)) {
 	in := d.Inputs
 	d.AuditToleranceBps = int64(p.Audit.MaxDivergenceBps)
@@ -217,39 +218,39 @@ func (p *Policy) evaluateAudit(d *Decision, add func(code, format string, a ...a
 	au := in.Audit
 	switch {
 	case au == nil:
-		unavailable("auditoria por segunda fonte nao executada")
+		unavailable("second-source audit was not run")
 		return
 	case au.Err != nil:
-		unavailable("segunda fonte indisponivel: %v", au.Err)
+		unavailable("second source unavailable: %v", au.Err)
 		return
 	case au.Second == nil:
-		unavailable("segunda fonte sem preco")
+		unavailable("second source has no price")
 		return
 	case au.Second.MainnetMint != in.Asset.MainnetMint:
-		unavailable("segunda fonte e de outro mint (%s)", au.Second.MainnetMint)
+		unavailable("second source belongs to another mint (%s)", au.Second.MainnetMint)
 		return
 	case au.Second.Source == in.Quote.Source:
-		unavailable("segunda fonte nao e independente da principal (%s)", au.Second.Source)
+		unavailable("second source is not independent of the primary one (%s)", au.Second.Source)
 		return
 	}
 	div, err := market.DivergenceBps(in.Quote.PriceUSD, au.Second.PriceUSD)
 	if err != nil {
-		unavailable("nao foi possivel medir a divergencia: %v", err)
+		unavailable("could not measure the divergence: %v", err)
 		return
 	}
 	d.AuditDivergenceBps = div
 	if div.Cmp(p.auditTol) > 0 {
 		d.AuditStatus = AuditDivergent
-		add(CodePriceDivergence, "divergencia %s bps entre %s (%s) e %s (%s), tolerancia %d bps",
+		add(CodePriceDivergence, "divergence %s bps between %s (%s) and %s (%s), tolerance %d bps",
 			market.FormatBps(div), in.Quote.Source, in.Quote.PriceUSD, au.Second.Source, au.Second.PriceUSD, p.Audit.MaxDivergenceBps)
 		return
 	}
 	d.AuditStatus = AuditOK
 }
 
-// Authorized diz se a decisao ainda vale para executar em `now`. O executor
-// chama isto imediatamente antes de assinar. Decisao que nao e APPROVE,
-// sem validade ou vencida nunca autoriza.
+// Authorized says whether the decision is still valid to execute at `now`.
+// The executor calls this right before signing. A decision that is not
+// APPROVE, has no validity or has expired never authorizes.
 func (d *Decision) Authorized(now time.Time) bool {
 	if d == nil || d.Verdict != Approve || d.ExpiresAt == nil {
 		return false
@@ -257,8 +258,8 @@ func (d *Decision) Authorized(now time.Time) bool {
 	return !now.After(*d.ExpiresAt) && !now.Before(d.DecidedAt)
 }
 
-// cleanDetail garante texto UTF-8 valido e curto: o detalhe pode carregar
-// texto de erro externo, e UTF-8 invalido impediria gravar a evidencia.
+// cleanDetail guarantees valid, short UTF-8 text: the detail may carry
+// external error text, and invalid UTF-8 would prevent storing the evidence.
 func cleanDetail(s string) string {
 	s = strings.ToValidUTF8(s, "?")
 	if r := []rune(s); len(r) > 300 {
