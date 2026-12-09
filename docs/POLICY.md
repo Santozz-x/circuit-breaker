@@ -22,7 +22,7 @@ The hash (`Policy.Hash()`) is the SHA-256 of the canonical form of the content: 
 | `LIMIT_PER_OPERATION_EXCEEDED` | USD value above the per-operation limit |
 | `LIMIT_DAILY_EXCEEDED` | daily spend + value above the daily limit |
 | `SPEND_UNKNOWN` | daily spend unknown or errored |
-| `PRICE_DIVERGENCE` | only with `audit` enabled: the onchain price of the same mint diverges from the primary price above the tolerance |
+| `PRICE_DIVERGENCE` | only with `audit` enabled: the second source (onchain price) of the same mint diverges from the primary price above the tolerance |
 | `AUDIT_UNAVAILABLE` | only with `audit` enabled: the second source failed, does not cover the asset, belongs to the wrong mint or could not be measured |
 | `ANALYST_BLOCK` | only with `analyst` required: the model objected |
 | `ANALYST_INVALID` | only with `analyst` required: the model output failed the parser or the validator |
@@ -36,6 +36,8 @@ Limits are compared as exact fractions (`math/big`): a value equal to the limit 
 
 Optional block `audit.max_divergence_bps` (integer from 1 to 10000; 100 = 1%). Without the block nothing changes: the hash of a policy without audit is the same as before T6.1 (pinned by a test), so nobody sees a `policy_change` without having touched the policy. With the block, the decision is only APPROVE if the second source (`/onchain/simple/networks/solana/token_price/{mint}`) agrees with `/simple` within the tolerance.
 
+With `audit.pools` (one pool address per asset, as in the example) the second source is instead the price of that pool (`/onchain/networks/solana/pools/{pool}`, `base_token_price_usd`; the answer must be about that pool and its base token must be the mint). The pools are part of the policy hash and of the `policy_change` record, so `cbctl verify` knows which source the second price had to come from. Use it: the aggregated token price was seen frozen for many minutes (`docs/COINGECKO.md`). The price is quoted by the pool the breaker also watches, so a pool that is wrong affects both; it is still a different figure from `/simple`, and a disagreement blocks.
+
 - The divergence is `|primary - second| / primary x 10000`, as an exact fraction (`math/big`). The engine **recomputes** it from the two prices; the number the caller brings is not used. A value equal to the limit passes; above blocks (the `50.00` text in the evidence truncates, the comparison does not).
 - Second source down, with no coverage, for another mint, equal to the primary source or unreadable: BLOCK `AUDIT_UNAVAILABLE`. Never "I could not check, so it passes".
 - Without a primary price there is nothing to check: the reason is the price one, with no audit noise, and the second query is not even made.
@@ -45,7 +47,7 @@ Optional block `audit.max_divergence_bps` (integer from 1 to 10000; 100 = 1%). W
 
 ### Tolerance in the example
 
-`config/policy.example.yaml` uses 150 bps. Measured on SOL: 20.15 to 28.18 bps in 15 samples of 2026-12-09 (median 24.96), 47.50 bps in the end-to-end test of the same day and 86 to 105 bps on 2026-12-08. The tolerance covers the maximum we saw with room to spare and still catches a tampered or frozen quote. It is a policy choice over a small time window; revisit it with more data. Calibration test: `go test -tags integration -run TestCalibrateDivergenceBetweenSources ./internal/market` (spends 2 calls per sample).
+`config/policy.example.yaml` uses 150 bps with the pool as second source. Measured on SOL, 24 samples over 8 minutes on 2026-12-09, `/simple` against the pool: 0.50 to 35.49 bps (median 9.64, p90 19.13). In the same samples the aggregated onchain price stayed within 2.12 to 32.24 bps but returned the same value 19 times in a row while the pool price changed (22 distinct values in 24). Earlier measurements of the aggregated source: 20.15 to 28.18 bps (2026-12-09), 86 to 105 bps (2026-12-08) and 187.60 bps with it frozen during a fall (2026-12-09). The tolerance covers what we saw of the pool with room to spare and still catches a tampered quote. It is a policy choice over a small time window; revisit it with more data. Calibration test: `go test -tags integration -run TestCalibrateDivergenceBetweenSources ./internal/market` (spends 3 calls per sample and reports both second sources).
 
 ## LLM analyst (T6.2)
 

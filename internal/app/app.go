@@ -229,7 +229,7 @@ func Build(ctx context.Context, cfg Config, logger *log.Logger, now func() time.
 	}
 	gwCfg := gateway.Config{
 		Agents: agents, Registry: reg, Policy: pol, Ledger: st,
-		Quotes: gateway.CoingeckoQuotes{Client: cg}, Audit: gateway.CoingeckoQuotes{Client: cg}, Now: now, Log: logger, RatePerMinute: cfg.RatePerMinute,
+		Quotes: gateway.CoingeckoQuotes{Client: cg}, Audit: gateway.CoingeckoQuotes{Client: cg, AuditPools: pol.AuditPools()}, Now: now, Log: logger, RatePerMinute: cfg.RatePerMinute,
 	}
 	// A policy that requires the analyst does not start without a usable model:
 	// the alternative is a gateway that blocks everything and nobody knows why.

@@ -7,7 +7,8 @@ Measured with the hackathon Analyst key on 2026-12-08, `https://pro-api.coingeck
 | Function in the system | Endpoint | Measured | Decision that depends on it |
 |---|---|---|---|
 | Price with the source timestamp | `/simple/token_price/solana?contract_addresses={mint}&vs_currencies=usd&include_last_updated_at=true` | yes (HTTP 200) | USD limit, freshness (`last_updated_at`) |
-| Onchain price (second source) | `/onchain/simple/networks/solana/token_price/{mint}` | yes (HTTP 200) | auditor: divergence between sources |
+| Pool price (second source, `audit.pools`) | `/onchain/networks/solana/pools/{pool}` | yes (HTTP 200) | auditor: divergence between sources |
+| Aggregated onchain price (second source without `audit.pools`) | `/onchain/simple/networks/solana/token_price/{mint}` | yes (HTTP 200) | same, but seen frozen (below) |
 | Asset coverage | mint absent from both responses | yes, a real nonexistent mint | `NO_COVERAGE` |
 
 Circuit breaker (`internal/breaker`, `docs/BREAKER.md`): `/onchain/networks/solana/pools/{pool}` and its `/ohlcv/minute`, on one pinned pool.
@@ -21,7 +22,7 @@ Package: `internal/market`. Receipt of every call: `internal/coingecko` (raw bod
 3. **Only `/simple` reports the timestamp** (`last_updated_at`, 6 s old at measurement time). The onchain price reports none. That is why freshness uses only the source timestamp: data without a timestamp is refused (`MISSING_TIMESTAMP`), and the instant at which we received the response never counts as freshness.
 4. **`/simple` returns a floating-point JSON number** (e.g. `59.97`); onchain returns a string. The parser keeps the literal as a string and all arithmetic uses `math/big`.
 
-5. **The onchain token price can freeze.** On 2026-12-09 `/onchain/simple/.../token_price` (and `/onchain/networks/solana/tokens/{mint}`) returned exactly 62.388913582993069966157440388 for SOL from at least 18:59 to 19:15 UTC, while `/simple` and the SOL/USDC pool moved to 61.2. The auditor then measured 187.60 bps and blocked (fail closed, but a false divergence). The pool endpoint was live in the same minutes (61.20, 6 bps from `/simple`). **Open**: whether the auditor should use the pinned pool as its second source.
+5. **The onchain token price can freeze.** On 2026-12-09 `/onchain/simple/.../token_price` (and `/onchain/networks/solana/tokens/{mint}`) returned exactly 62.388913582993069966157440388 for SOL from at least 18:59 to 19:15 UTC, while `/simple` and the SOL/USDC pool moved to 61.2. The auditor then measured 187.60 bps and blocked (fail closed, but a false divergence). The pool endpoint was live in the same minutes (61.20, 6 bps from `/simple`). **Fixed** the same day: with `audit.pools` the auditor uses the pool price (`docs/POLICY.md`).
 
 ## Refusal reasons of this module (stable codes)
 

@@ -27,25 +27,25 @@ func asInt64(v any) (int64, bool) {
 	return i, err == nil
 }
 
-// registeredAuditTolerance looks, among the registered policies, for the one
-// with the decision hash and returns its audit tolerance. known=false when the
-// policy does not require an audit (or is not registered: the policy_registered
-// check already fails that).
-func registeredAuditTolerance(ctx context.Context, st Store, policyHash string) (tol int64, known bool, err error) {
+// registeredAudit looks, among the registered policies, for the one with the
+// decision hash and returns its audit tolerance and pinned pools. known=false
+// when the policy does not require an audit (or is not registered: the
+// policy_registered check already fails that).
+func registeredAudit(ctx context.Context, st Store, policyHash string) (tol int64, pools map[string]any, known bool, err error) {
 	recs, err := st.ListEvidenceByTypeSince(ctx, "policy_change", time.Time{})
 	if err != nil {
-		return 0, false, err
+		return 0, nil, false, err
 	}
 	for _, pc := range recs {
 		if policyHash == "" || str(m(pc.Body["policy"])["hash"]) != policyHash {
 			continue
 		}
 		if v, ok := asInt64(pc.Body["audit_max_divergence_bps"]); ok {
-			return v, true, nil
+			return v, m(pc.Body["audit_pools"]), true, nil
 		}
-		return 0, false, nil
+		return 0, nil, false, nil
 	}
-	return 0, false, nil
+	return 0, nil, false, nil
 }
 
 // checkAudit checks the second-source audit (T6.1) of a decision:
@@ -56,7 +56,7 @@ func registeredAuditTolerance(ctx context.Context, st Store, policyHash string) 
 func (r *run) checkAudit(ctx context.Context, st Store, rec *evidence.Record) {
 	b := rec.Body
 	verdict := str(b["verdict"])
-	tol, tolKnown, err := registeredAuditTolerance(ctx, st, str(m(b["policy"])["hash"]))
+	tol, pools, tolKnown, err := registeredAudit(ctx, st, str(m(b["policy"])["hash"]))
 	if err != nil {
 		r.add("audit_policy", Missing, "failed to list policies: %v", err)
 		return
@@ -131,14 +131,26 @@ func (r *run) checkAudit(ctx context.Context, st Store, rec *evidence.Record) {
 	r.add("audit_raw", OK, "call %s: HTTP %d, %d bytes, sha256 %.12s", call.ID, call.Status, len(call.Body), call.BodySHA256)
 
 	mint := str(m(b["asset"])["mainnet_mint"])
-	second, err := market.ParseOnchain(call, mint)
+	// The registered policy says which source the second price must come from.
+	source, pool := market.SourceOnchain, str(pools[str(m(b["asset"])["symbol"])])
+	var second *market.Quote
+	if pool != "" {
+		source = market.SourcePool
+		if str(au["second_pool"]) != pool {
+			r.add("audit_matches_raw", Fail, "the second price is not from the registered pool")
+			return
+		}
+		second, err = market.ParsePool(call, pool, mint)
+	} else {
+		second, err = market.ParseOnchain(call, mint)
+	}
 	if err != nil {
 		r.add("audit_matches_raw", Fail, "the raw body does not produce the recorded second price: %v", err)
 		return
 	}
-	if second.PriceUSD != str(au["second_price_usd"]) || str(au["second_source"]) != market.SourceOnchain {
+	if second.PriceUSD != str(au["second_price_usd"]) || str(au["second_source"]) != source {
 		r.add("audit_matches_raw", Fail, "recorded second price %q (source %q), but the raw body says %q (%s)",
-			str(au["second_price_usd"]), str(au["second_source"]), second.PriceUSD, market.SourceOnchain)
+			str(au["second_price_usd"]), str(au["second_source"]), second.PriceUSD, source)
 		return
 	}
 	r.add("audit_matches_raw", OK, "second price %s USD matches the raw body", second.PriceUSD)

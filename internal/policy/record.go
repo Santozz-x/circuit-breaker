@@ -79,6 +79,9 @@ func (d *Decision) Body() map[string]any {
 				au["second_source"] = a.Second.Source
 				au["second_price_usd"] = a.Second.PriceUSD
 				au["second_call_id"] = a.Second.CallID
+				if a.Second.Pool != "" {
+					au["second_pool"] = a.Second.Pool
+				}
 				au["second_observed_at"] = a.Second.ObservedAt.UTC().Format(timeLayout)
 			}
 			if a.Err != nil {
@@ -184,6 +187,9 @@ func Register(ctx context.Context, l Ledger, p *Policy, id string, now time.Time
 		// The tolerance stays in the policy record so verify can check that the
 		// decision used the registered one.
 		body["audit_max_divergence_bps"] = int64(p.Audit.MaxDivergenceBps)
+		if len(p.Audit.Pools) > 0 {
+			body["audit_pools"] = p.poolsAsAny()
+		}
 	}
 	if p.analystReq {
 		// Same for the analyst: verify checks the decision against the registered rule.

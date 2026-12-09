@@ -17,11 +17,13 @@ import (
 const (
 	SourceSimple  = "coingecko_simple_token_price"
 	SourceOnchain = "coingecko_onchain_token_price"
+	SourcePool    = "coingecko_onchain_pool_price"
 )
 
 const (
 	pathSimple  = "/simple/token_price/solana"
 	pathOnchain = "/onchain/simple/networks/solana/token_price/"
+	pathPool    = "/onchain/networks/solana/pools/"
 )
 
 // ErrBadResponse: the Coingecko response does not have the expected format.
@@ -37,6 +39,7 @@ type Quote struct {
 	SourceTime  *time.Time // /simple carries last_updated_at; onchain carries nothing
 	ObservedAt  time.Time
 	CallID      string // ID of the raw record that produced the price
+	Pool        string // pool address, only for SourcePool
 }
 
 // Getter is what the fetch needs from the client (makes testing easier).
@@ -64,6 +67,51 @@ func OnchainPrice(ctx context.Context, g Getter, a Asset) (*Quote, error) {
 		return nil, err
 	}
 	return ParseOnchain(rec, a.MainnetMint)
+}
+
+// PoolPrice queries the price of the asset in one pool.
+func PoolPrice(ctx context.Context, g Getter, a Asset, pool string) (*Quote, error) {
+	rec, err := g.Get(ctx, pathPool+pool, nil)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePool(rec, pool, a.MainnetMint)
+}
+
+// ParsePool reads the price of the base token from a pool response. The answer
+// must be about the pinned pool and its base token must be the asset's mint: a
+// pool of something else can never price the asset. The pool carries no price
+// timestamp; SourceTime stays nil.
+func ParsePool(rec *coingecko.CallRecord, pool, mint string) (*Quote, error) {
+	if rec.Status != 200 {
+		return nil, fmt.Errorf("%w: HTTP %d", ErrBadResponse, rec.Status)
+	}
+	var top struct {
+		Data struct {
+			Attributes struct {
+				Address string `json:"address"`
+				Price   string `json:"base_token_price_usd"`
+			} `json:"attributes"`
+			Relationships struct {
+				Base struct {
+					Data struct {
+						ID string `json:"id"`
+					} `json:"data"`
+				} `json:"base_token"`
+			} `json:"relationships"`
+		} `json:"data"`
+	}
+	if err := decodeUseNumber(rec.Body, &top); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrBadResponse, err)
+	}
+	if top.Data.Attributes.Address != pool || top.Data.Relationships.Base.Data.ID != "solana_"+mint {
+		return nil, fmt.Errorf("%w: the answer is not about the pinned pool of the asset", ErrBadResponse)
+	}
+	price, ok := validPrice(top.Data.Attributes.Price)
+	if !ok {
+		return nil, fmt.Errorf("%w: invalid price", ErrBadResponse)
+	}
+	return &Quote{Source: SourcePool, MainnetMint: mint, PriceUSD: price, ObservedAt: rec.FetchedAt, CallID: rec.ID, Pool: pool}, nil
 }
 
 // ParseSimple reads the /simple/token_price response. A missing mint (or one

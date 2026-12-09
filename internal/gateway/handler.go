@@ -64,7 +64,11 @@ type BreakerSource interface {
 
 // CoingeckoQuotes is the production source: /simple/token_price, which reports
 // the price timestamp.
-type CoingeckoQuotes struct{ Client market.Getter }
+type CoingeckoQuotes struct {
+	Client market.Getter
+	// AuditPools is the pool of each asset used as second source (policy audit.pools).
+	AuditPools map[string]string
+}
 
 // Price implements QuoteSource.
 func (c CoingeckoQuotes) Price(ctx context.Context, a market.Asset) (*market.Quote, error) {
@@ -73,7 +77,7 @@ func (c CoingeckoQuotes) Price(ctx context.Context, a market.Asset) (*market.Quo
 
 // Audit implements AuditSource with the onchain price of the same mint.
 func (c CoingeckoQuotes) Audit(ctx context.Context, a market.Asset, primary *market.Quote) *market.Audit {
-	return market.AuditPrice(ctx, c.Client, a, primary)
+	return market.AuditPrice(ctx, c.Client, a, primary, c.AuditPools[a.Symbol])
 }
 
 // Config builds the handler. Everything is required except Now, Log,

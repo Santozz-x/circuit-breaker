@@ -35,12 +35,13 @@ const breakerYAML = `breaker:
 type fakeMarket struct {
 	lastClose string
 	poolDown  bool
+	poolPrice string
 }
 
 func breakerFixture(t *testing.T) (*fixture, *fakeMarket) {
 	t.Helper()
 	f := newFixture(t)
-	fm := &fakeMarket{lastClose: "60"}
+	fm := &fakeMarket{lastClose: "60", poolPrice: "60"}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case strings.Contains(r.URL.Path, "/ohlcv/"):
@@ -56,7 +57,7 @@ func breakerFixture(t *testing.T) (*fixture, *fakeMarket) {
 				w.WriteHeader(http.StatusNotFound)
 				return
 			}
-			fmt.Fprintf(w, `{"data":{"attributes":{"address":%q,"reserve_in_usd":"14000000.5","transactions":{"h1":{"buys":900,"sells":800}}},"relationships":{"base_token":{"data":{"id":"solana_%s"}}}}}`, solPool, wSOL)
+			fmt.Fprintf(w, `{"data":{"attributes":{"address":%q,"base_token_price_usd":%q,"reserve_in_usd":"14000000.5","transactions":{"h1":{"buys":900,"sells":800}}},"relationships":{"base_token":{"data":{"id":"solana_%s"}}}}}`, solPool, fm.poolPrice, wSOL)
 		default:
 			fmt.Fprintf(w, `{%q:{"usd":60,"last_updated_at":%d}}`, wSOL, time.Now().Unix()-5)
 		}
