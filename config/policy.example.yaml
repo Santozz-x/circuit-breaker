@@ -33,3 +33,12 @@ authorization:
 # with new data.
 audit:
   max_divergence_bps: 150
+
+# LLM analyst (T6.2). Optional: without this block no model is involved. With
+# it, a decision every other rule approved is shown (as normalized facts, never
+# requester text) to a model that can only object. A model that is down, or an
+# output that fails the validator, blocks (ANALYST_UNAVAILABLE / ANALYST_INVALID);
+# an objection blocks with ANALYST_BLOCK. The gateway refuses to start with this
+# on and no model configured. docs/ANALYST.md.
+# analyst:
+#   required: true

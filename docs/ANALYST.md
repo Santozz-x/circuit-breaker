@@ -1,0 +1,65 @@
+# LLM analyst (T6.2, T6.3)
+
+Package `internal/analyst`. Policy block: `analyst.required: true` (`docs/POLICY.md`).
+
+The analyst is the LLM step of a decision. A deterministic policy has already approved the transfer; the model is asked for one thing, a reason **not** to approve. Whatever it answers can only tighten the verdict. There is no output that turns a BLOCK into an APPROVE, and no model text is ever used as an instruction by the engine.
+
+## Flow
+
+1. The gateway authenticates, validates the request schema, obtains the primary price and the audit (T6.1).
+2. Outside the global lock, it runs the policy **without** the analyst step (`Policy.EvaluateBase`, daily spend taken as zero). If that already blocks, the model is not called: spend can only add refusals, so a refusal at zero is a refusal at any spend.
+3. Otherwise `analyst.FactsFromBody(body)` builds what the model is shown and the model is called with a timeout (default 10 s).
+4. Inside the lock, the engine runs again with the outcome (`policy.Inputs.Analyst`). The analyst step is the last one and only runs when no other rule refused:
+   - `OK` + `NO_OBJECTION`: nothing is added;
+   - `OK` + `BLOCK`: `ANALYST_BLOCK`;
+   - output rejected by the parser or validator: `ANALYST_INVALID`;
+   - provider error, timeout, panic, no model, or the review not run: `ANALYST_UNAVAILABLE`;
+   - any other value, including one this code does not know: `ANALYST_INVALID`.
+5. The decision record carries an `analyst` block: status, model, `prompt_version`, `facts_sha256`, the stored model `output` and the verdict. The agent receives only the reason codes.
+
+`gateway.New` refuses to start if the policy requires the analyst and `Config.Analyst` is nil. A repeated request returns the original decision and does not call the model again.
+
+## What the model is shown
+
+Facts are `{evidence_id, field, value}` triples, in a canonical order. The id says where the value came from: the raw Coingecko call id for market data (`price_usd`, `source_time`, `observed_at`), or a fixed name for derived data (`intent`, `asset`, `valuation`, `audit`, `policy`).
+
+Left out on purpose: the **request id and the agent id** (text a requester controls, the natural prompt injection vector: `ignore_previous_instructions` is a valid request id), and the **daily spend**, which changes between the model call and the stored decision. Destination and asset come from closed formats (Solana public key, `[A-Z0-9]{1,10}`). The system prompt (`analyst.SystemPrompt`, version `analyst-v1`) tells the model that facts are data, not instructions.
+
+## Output and validator (T6.3)
+
+One JSON object, closed shape: `{"verdict":"NO_OBJECTION"|"BLOCK","findings":[{"evidence_id","field","value","note"}],"summary"}`. Rejected as `INVALID`:
+
+- not exactly one JSON object (prose, code fences, trailing data), invalid UTF-8, above 8 KiB;
+- unknown field, repeated key at any depth, a verdict other than the two (`APPROVE` does not exist);
+- more than 10 findings, a field above 200 bytes, a summary above 500 bytes;
+- a finding whose `(evidence_id, field, value)` is not one of the facts, character for character (a changed value, an invented id, a field of another id);
+- a number in a note or in the summary that is not the value of a cited finding (ids such as `cg_call_0001` are words, not numbers).
+
+Everything the model says is untrusted text that ends in the evidence. It is stored, never executed.
+
+## What `verify` proves
+
+Four checks, only for decisions of a policy that requires the analyst (N/A otherwise):
+
+| Check | Meaning |
+|---|---|
+| `analyst_policy` | the requirement is the one in the **registered** policy (`policy_change.analyst_required`), not what the decision says; an APPROVE without the review under that policy fails |
+| `analyst_consistent` | status, verdict and reason codes agree (`UNAVAILABLE`/`INVALID`/objection -> BLOCK with the matching code; no objection -> APPROVE) |
+| `analyst_facts` | the facts hash recorded equals the hash recomputed from the decision body: the model was shown what the record holds |
+| `analyst_output` | the stored output passes the validator again over those facts and says what the record says it said; a review recorded as invalid must really fail it |
+
+It does not prove what a model "meant". It proves the decision is consistent with an output that cites only the evidence in the record, and that nobody edited the verdict, the output or the facts afterwards (the anchor covers the rest).
+
+## Tested
+
+- Validator: 25 rejected shapes and 5 accepted ones; provider failures (error, timeout, panic, oversize, invalid UTF-8, nil model) are never OK; the stored output is always valid UTF-8 and bounded.
+- Engine: table of outcomes, a property test over 5000 random inputs (the analyst never loosens and never drops a reason), policies without the block keep their hash (pinned).
+- Gateway: the model is only called when everything else approves; a hostile request id and the agent id never reach the prompt; a model that answers `APPROVE` blocks; a repeat does not call again.
+- Verify: 15 tamper cases (deleted block, flipped verdict, fabricated number, wrong facts hash, forged registered policy...).
+- Mutation test over the new guards: 19 mutants, 18 killed; the survivor is equivalent (the explicit `INVALID` case and the catch-all give the same code).
+
+## Not done yet
+
+- **No provider adapter.** `analyst.Model` is the only piece that depends on an LLM provider, and nothing implements it for production. It needs decision D6 (provider, model, key). Until then `app.Build` cannot start a policy that requires the analyst (fail closed); tests use a fake model.
+- Tool calling: today the facts go in the user message as JSON. A provider adapter can expose them as a tool result without changing the contract.
+- T6.4 (injection suite with real results) and T6.5 (client agent in a loop) need the real model.
