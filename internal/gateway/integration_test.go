@@ -17,12 +17,12 @@ import (
 	"circuitbreaker/internal/verify"
 )
 
-// Ponta a ponta com a Coingecko real (3 requisicoes): pedido HTTP -> preco real
-// -> politica -> evidencia, e o registro bruto da chamada fecha o elo.
-func TestGatewayComCoingeckoReal(t *testing.T) {
+// End to end with the real Coingecko (3 requests): HTTP request -> real price
+// -> policy -> evidence, and the raw record of the call closes the link.
+func TestGatewayWithRealCoingecko(t *testing.T) {
 	key := os.Getenv("COINGECKO_API_KEY")
 	if key == "" {
-		t.Skip("COINGECKO_API_KEY nao definida")
+		t.Skip("COINGECKO_API_KEY not set")
 	}
 	st, err := store.Open(":memory:")
 	if err != nil {
@@ -34,7 +34,7 @@ func TestGatewayComCoingeckoReal(t *testing.T) {
 		t.Fatal(err)
 	}
 	tok, hash, _ := GenerateToken()
-	agents, _ := ParseAgents([]byte(fmt.Sprintf("schema_version: 1\nagents:\n  - id: agente-a\n    token_sha256: %q\n", hash)))
+	agents, _ := ParseAgents([]byte(fmt.Sprintf("schema_version: 1\nagents:\n  - id: agent-a\n    token_sha256: %q\n", hash)))
 	pol, err := policy.Parse([]byte(policyYAML))
 	if err != nil {
 		t.Fatal(err)
@@ -49,13 +49,13 @@ func TestGatewayComCoingeckoReal(t *testing.T) {
 	}
 	e := &env{h: h, st: st}
 
-	// Politica de teste: limite por operacao 50 USD. SOL ~60 USD: 0,5 SOL passa, 1 SOL nao.
+	// Test policy: per-operation limit 50 USD. SOL ~60 USD: 0.5 SOL passes, 1 SOL does not.
 	sol := func(id, lamports string) string {
 		return fmt.Sprintf(`{"request_id":%q,"asset":"SOL","amount":%q,"destination":%q}`, id, lamports, destA)
 	}
 	ok := e.post(t, tok, sol("real-0000001", "500000000"))
 	if ok.code != 200 || ok.body["verdict"] != "APPROVE" {
-		t.Fatalf("0,5 SOL: %d %s", ok.code, ok.raw)
+		t.Fatalf("0.5 SOL: %d %s", ok.code, ok.raw)
 	}
 	big := e.post(t, tok, sol("real-0000002", "1000000000"))
 	reasons := fmt.Sprint(big.body["reasons"])
@@ -67,31 +67,31 @@ func TestGatewayComCoingeckoReal(t *testing.T) {
 		t.Fatalf("DOGE: %s", fake.raw)
 	}
 
-	// O elo de evidencia: a decisao aponta para a chamada bruta, e o hash do corpo confere.
-	rec, err := st.GetEvidence(context.Background(), "dec_agente-a_real-0000001")
+	// The evidence link: the decision points to the raw call, and the body hash matches.
+	rec, err := st.GetEvidence(context.Background(), "dec_agent-a_real-0000001")
 	if err != nil {
 		t.Fatal(err)
 	}
 	callID := rec.Body["valuation"].(map[string]any)["quote_call_id"].(string)
 	call, err := st.GetCall(context.Background(), callID)
 	if err != nil {
-		t.Fatalf("a decisao aponta para uma chamada que nao esta guardada: %v", err)
+		t.Fatalf("the decision points to a call that is not stored: %v", err)
 	}
 	if call.Status != 200 || !strings.HasPrefix(call.Endpoint, "/simple/token_price") {
-		t.Errorf("chamada: %+v", call)
+		t.Errorf("call: %+v", call)
 	}
-	t.Logf("0,5 SOL=%s USD APPROVE; 1 SOL BLOCK; DOGE NO_COVERAGE; decisao -> %s (%d bytes, sha256 %s...)",
+	t.Logf("0.5 SOL=%s USD APPROVE; 1 SOL BLOCK; DOGE NO_COVERAGE; decision -> %s (%d bytes, sha256 %s...)",
 		ok.body["value_usd"], callID, len(call.Body), call.BodySHA256[:12])
 }
 
-// Auditoria por segunda fonte com a Coingecko real (4 requisicoes): com
-// tolerancia folgada a decisao aprova e o verify confere as duas chamadas
-// brutas; com tolerancia de 1 bp (menor que o que medimos, 20 a 105 bps) o
-// mesmo pedido e bloqueado por PRICE_DIVERGENCE e tambem verifica.
-func TestGatewayAuditoriaComCoingeckoReal(t *testing.T) {
+// Second-source audit with the real Coingecko (4 requests): with a loose
+// tolerance the decision approves and verify checks the two raw calls; with a
+// tolerance of 1 bp (below what we measured, 20 to 105 bps) the same request
+// is blocked by PRICE_DIVERGENCE and also verifies.
+func TestGatewayAuditWithRealCoingecko(t *testing.T) {
 	key := os.Getenv("COINGECKO_API_KEY")
 	if key == "" {
-		t.Skip("COINGECKO_API_KEY nao definida")
+		t.Skip("COINGECKO_API_KEY not set")
 	}
 	for _, c := range []struct {
 		bps     int
@@ -106,7 +106,7 @@ func TestGatewayAuditoriaComCoingeckoReal(t *testing.T) {
 			t.Fatal(err)
 		}
 		tok, hash, _ := GenerateToken()
-		agents, _ := ParseAgents([]byte(fmt.Sprintf("schema_version: 1\nagents:\n  - id: agente-a\n    token_sha256: %q\n", hash)))
+		agents, _ := ParseAgents([]byte(fmt.Sprintf("schema_version: 1\nagents:\n  - id: agent-a\n    token_sha256: %q\n", hash)))
 		pol, err := policy.Parse([]byte(fmt.Sprintf("%saudit:\n  max_divergence_bps: %d\n", policyYAML, c.bps)))
 		if err != nil {
 			t.Fatal(err)
@@ -126,15 +126,15 @@ func TestGatewayAuditoriaComCoingeckoReal(t *testing.T) {
 		e := &env{h: h, st: st}
 		r := e.post(t, tok, fmt.Sprintf(`{"request_id":"real-audit-01","asset":"SOL","amount":"500000000","destination":%q}`, destA))
 		if r.body["verdict"] != c.verdict {
-			t.Fatalf("tolerancia %d bps: esperava %s, veio %s", c.bps, c.verdict, r.raw)
+			t.Fatalf("tolerance %d bps: expected %s, got %s", c.bps, c.verdict, r.raw)
 		}
 		if c.verdict == "BLOCK" && fmt.Sprint(r.body["reasons"]) != "[PRICE_DIVERGENCE]" {
-			t.Fatalf("motivos: %s", r.raw)
+			t.Fatalf("reasons: %s", r.raw)
 		}
-		rep := verify.Verify(ctx, st, "dec_agente-a_real-audit-01", verify.Options{})
+		rep := verify.Verify(ctx, st, "dec_agent-a_real-audit-01", verify.Options{})
 		for _, ch := range rep.Checks {
 			if strings.HasPrefix(ch.Name, "audit_") && ch.Status != verify.OK {
-				t.Errorf("tolerancia %d: %s %s: %s", c.bps, ch.Name, ch.Status, ch.Detail)
+				t.Errorf("tolerance %d: %s %s: %s", c.bps, ch.Name, ch.Status, ch.Detail)
 			}
 			t.Logf("[tol %d] %s %s: %s", c.bps, ch.Status, ch.Name, ch.Detail)
 		}

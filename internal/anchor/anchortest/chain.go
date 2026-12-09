@@ -1,6 +1,6 @@
-// Package anchortest e uma rede Solana falsa para testes. As transacoes sao
-// assinadas e verificadas de verdade (ed25519); so a rede e simulada.
-// Nao use fora de testes.
+// Package anchortest is a fake Solana network for tests. Transactions are
+// really signed and verified (ed25519); only the network is simulated.
+// Do not use outside tests.
 package anchortest
 
 import (
@@ -14,7 +14,7 @@ import (
 	"circuitbreaker/internal/anchor"
 )
 
-// Chain implementa anchor.Chain em memoria.
+// Chain implements anchor.Chain in memory.
 type Chain struct {
 	mu   sync.Mutex
 	txs  map[solana.Signature]*anchor.TxInfo
@@ -23,23 +23,23 @@ type Chain struct {
 	FailBlockhash error
 	FailSimulate  error
 	FailSend      error
-	StatusError   error // erro de rede ao consultar status
-	TxError       error // erro de rede ao consultar a transacao (nao e "nao encontrada")
-	OnChainErr    any   // erro de execucao devolvido para toda transacao
-	ConfirmAfter  int   // quantas consultas de status retornam "nao conhecida" antes de confirmar
-	NeverConfirm  bool  // fica para sempre em "processed"
+	StatusError   error // network error when querying status
+	TxError       error // network error when querying the transaction (not "not found")
+	OnChainErr    any   // execution error returned for every transaction
+	ConfirmAfter  int   // how many status queries return "unknown" before confirming
+	NeverConfirm  bool  // stays "processed" forever
 
-	Sent        int // transacoes enviadas
+	Sent        int // transactions sent
 	StatusCalls int
 	polls       map[solana.Signature]int
 }
 
-// New cria a rede falsa.
+// New creates the fake network.
 func New() *Chain {
 	return &Chain{txs: map[solana.Signature]*anchor.TxInfo{}, polls: map[solana.Signature]int{}, slot: 1000}
 }
 
-// LatestBlockhash implementa anchor.Chain.
+// LatestBlockhash implements anchor.Chain.
 func (c *Chain) LatestBlockhash(context.Context) (solana.Hash, error) {
 	if c.FailBlockhash != nil {
 		return solana.Hash{}, c.FailBlockhash
@@ -47,7 +47,7 @@ func (c *Chain) LatestBlockhash(context.Context) (solana.Hash, error) {
 	return solana.MustHashFromBase58("11111111111111111111111111111111"), nil
 }
 
-// Simulate implementa anchor.Chain: confere as assinaturas como a rede faria.
+// Simulate implements anchor.Chain: it checks the signatures as the network would.
 func (c *Chain) Simulate(_ context.Context, tx *solana.Transaction) error {
 	if c.FailSimulate != nil {
 		return c.FailSimulate
@@ -55,7 +55,7 @@ func (c *Chain) Simulate(_ context.Context, tx *solana.Transaction) error {
 	return tx.VerifySignatures()
 }
 
-// Send implementa anchor.Chain.
+// Send implements anchor.Chain.
 func (c *Chain) Send(_ context.Context, tx *solana.Transaction) (solana.Signature, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -73,7 +73,7 @@ func (c *Chain) Send(_ context.Context, tx *solana.Transaction) (solana.Signatur
 	return tx.Signatures[0], nil
 }
 
-// Status implementa anchor.Chain.
+// Status implements anchor.Chain.
 func (c *Chain) Status(_ context.Context, sig solana.Signature) (*anchor.TxStatus, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -95,7 +95,7 @@ func (c *Chain) Status(_ context.Context, sig solana.Signature) (*anchor.TxStatu
 	return &anchor.TxStatus{Confirmation: "finalized", Slot: info.Slot, Err: info.Err}, nil
 }
 
-// Transaction implementa anchor.Chain.
+// Transaction implements anchor.Chain.
 func (c *Chain) Transaction(_ context.Context, sig solana.Signature) (*anchor.TxInfo, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -110,14 +110,15 @@ func (c *Chain) Transaction(_ context.Context, sig solana.Signature) (*anchor.Tx
 	return &cp, nil
 }
 
-// Tamper altera uma transacao ja "gravada" na rede falsa, para simular uma
-// rede que mente ou uma transacao adulterada. f recebe o registro guardado.
+// Tamper alters a transaction already "stored" in the fake network, to
+// simulate a network that lies or a tampered transaction. f receives the
+// stored record.
 func (c *Chain) Tamper(sig solana.Signature, f func(*anchor.TxInfo)) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	info, ok := c.txs[sig]
 	if !ok {
-		return errors.New("anchortest: assinatura desconhecida")
+		return errors.New("anchortest: unknown signature")
 	}
 	f(info)
 	return nil

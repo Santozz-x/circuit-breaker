@@ -13,12 +13,12 @@ func decode(t *testing.T, s string) any {
 	dec.UseNumber()
 	var v any
 	if err := dec.Decode(&v); err != nil {
-		t.Fatalf("json invalido no teste: %v", err)
+		t.Fatalf("invalid JSON in test: %v", err)
 	}
 	return v
 }
 
-func TestCanonicalOrdenaChavesERemoveEspacos(t *testing.T) {
+func TestCanonicalSortsKeysAndRemovesWhitespace(t *testing.T) {
 	v := decode(t, `{ "b": 1, "a": [true, null, "x"], "c": {"z": 0, "y": false} }`)
 	got, err := Canonical(v)
 	if err != nil {
@@ -30,17 +30,17 @@ func TestCanonicalOrdenaChavesERemoveEspacos(t *testing.T) {
 	}
 }
 
-func TestCanonicalMesmoConteudoOrdemDiferenteDaOsMesmosBytes(t *testing.T) {
+func TestCanonicalSameContentDifferentOrderGivesSameBytes(t *testing.T) {
 	a, _ := Canonical(decode(t, `{"x":1,"y":{"p":"1","q":"2"},"z":[1,2]}`))
 	b, _ := Canonical(decode(t, `{"z":[1,2],"y":{"q":"2","p":"1"},"x":1}`))
 	if !bytes.Equal(a, b) {
-		t.Fatalf("bytes diferentes:\n%s\n%s", a, b)
+		t.Fatalf("different bytes:\n%s\n%s", a, b)
 	}
 }
 
-// A ordem por unidades UTF-16 difere da ordem por bytes UTF-8: U+1F600 (par
-// substituto D83D DE00) vem antes de U+FF5E em UTF-16, e depois em UTF-8.
-func TestCanonicalOrdemUTF16(t *testing.T) {
+// UTF-16 code unit order differs from UTF-8 byte order: U+1F600 (surrogate
+// pair D83D DE00) comes before U+FF5E in UTF-16, and after it in UTF-8.
+func TestCanonicalUTF16Order(t *testing.T) {
 	v := map[string]any{"～": int64(1), "\U0001F600": int64(2)}
 	got, err := Canonical(v)
 	if err != nil {
@@ -52,9 +52,9 @@ func TestCanonicalOrdemUTF16(t *testing.T) {
 	}
 }
 
-// Trecho do exemplo do RFC 8785 (sem os numeros de ponto flutuante, que o
-// projeto rejeita de proposito).
-func TestCanonicalStringsDoRFC8785(t *testing.T) {
+// Excerpt of the RFC 8785 example (without the floating-point numbers, which
+// the project rejects on purpose).
+func TestCanonicalRFC8785Strings(t *testing.T) {
 	decoded := "€$\x0f\nA'B\"\\\\\"/"
 	v := map[string]any{"string": decoded, "literals": []any{nil, true, false}}
 	got, err := Canonical(v)
@@ -79,55 +79,55 @@ func TestCanonicalEscapes(t *testing.T) {
 	}
 }
 
-func TestCanonicalRejeitaNumerosNaoInteiros(t *testing.T) {
+func TestCanonicalRejectsNonIntegerNumbers(t *testing.T) {
 	for _, v := range []any{float64(1.5), float64(2), float32(1), json.Number("1.5"), json.Number("1e3"), json.Number("10E0")} {
 		if _, err := Canonical(v); !errors.Is(err, ErrFloat) {
-			t.Errorf("%#v: esperava ErrFloat, veio %v", v, err)
+			t.Errorf("%#v: expected ErrFloat, got %v", v, err)
 		}
 	}
-	if _, err := Canonical(map[string]any{"preco": json.Number("59.5")}); !errors.Is(err, ErrFloat) {
-		t.Errorf("float aninhado: esperava ErrFloat, veio %v", err)
+	if _, err := Canonical(map[string]any{"price": json.Number("59.5")}); !errors.Is(err, ErrFloat) {
+		t.Errorf("nested float: expected ErrFloat, got %v", err)
 	}
 }
 
-func TestCanonicalIntervaloSeguro(t *testing.T) {
+func TestCanonicalSafeRange(t *testing.T) {
 	if got, err := Canonical(int64(9007199254740991)); err != nil || string(got) != "9007199254740991" {
-		t.Errorf("limite deveria passar: %s %v", got, err)
+		t.Errorf("the limit should pass: %s %v", got, err)
 	}
 	for _, v := range []any{int64(9007199254740992), int64(-9007199254740992), uint64(1 << 60), json.Number("99999999999999999999")} {
 		if _, err := Canonical(v); !errors.Is(err, ErrIntRange) {
-			t.Errorf("%#v: esperava ErrIntRange, veio %v", v, err)
+			t.Errorf("%#v: expected ErrIntRange, got %v", v, err)
 		}
 	}
 }
 
-func TestCanonicalRejeitaUTF8Invalido(t *testing.T) {
+func TestCanonicalRejectsInvalidUTF8(t *testing.T) {
 	if _, err := Canonical("ok\xff"); !errors.Is(err, ErrInvalidUTF8) {
-		t.Errorf("valor: %v", err)
+		t.Errorf("value: %v", err)
 	}
 	if _, err := Canonical(map[string]any{"k\xff": "v"}); !errors.Is(err, ErrInvalidUTF8) {
-		t.Errorf("chave: %v", err)
+		t.Errorf("key: %v", err)
 	}
 }
 
-func TestCanonicalStructEMapaTipado(t *testing.T) {
+func TestCanonicalStructAndTypedMap(t *testing.T) {
 	type item struct {
-		Nome  string   `json:"nome"`
-		Itens []string `json:"itens"`
+		Name  string   `json:"name"`
+		Items []string `json:"items"`
 		N     int      `json:"n"`
 	}
-	got, err := Canonical(item{Nome: "a", Itens: []string{"y", "x"}, N: 3})
+	got, err := Canonical(item{Name: "a", Items: []string{"y", "x"}, N: 3})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `{"itens":["y","x"],"n":3,"nome":"a"}`
+	want := `{"items":["y","x"],"n":3,"name":"a"}`
 	if string(got) != want {
 		t.Fatalf("got %s, want %s", got, want)
 	}
-	type comFloat struct {
+	type withFloat struct {
 		P float64 `json:"p"`
 	}
-	if _, err := Canonical(comFloat{P: 1.25}); !errors.Is(err, ErrFloat) {
-		t.Errorf("struct com float: %v", err)
+	if _, err := Canonical(withFloat{P: 1.25}); !errors.Is(err, ErrFloat) {
+		t.Errorf("struct with float: %v", err)
 	}
 }

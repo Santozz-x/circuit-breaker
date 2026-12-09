@@ -9,16 +9,16 @@ import (
 	"circuitbreaker/internal/verify"
 )
 
-// Fixtures: /simple 59.97 e onchain 60.488109884458140768923227499 (REPLAY de
-// 2026-12-08) divergem 86.37 bps. Com tolerancia 150 a decisao aprova; com 50
-// ela bloqueia.
+// Fixtures: /simple 59.97 and onchain 60.488109884458140768923227499 (REPLAY of
+// 2026-12-08) diverge by 86.37 bps. With tolerance 150 the decision approves;
+// with 50 it blocks.
 
 var auditChecks = []string{"audit_policy", "audit_consistent", "audit_raw", "audit_matches_raw", "audit_recomputed"}
 
-func TestAuditoriaOKVerificaPonteAPonta(t *testing.T) {
+func TestOKAuditVerifiesEndToEnd(t *testing.T) {
 	w := newWorld(t, opts{auditBps: 150})
 	if w.decision.Body["verdict"] != "APPROVE" {
-		t.Fatalf("esperava APPROVE: %v", w.decision.Body["reasons"])
+		t.Fatalf("expected APPROVE: %v", w.decision.Body["reasons"])
 	}
 	r := w.verify(w.decision.ID, w.online())
 	expect(t, r, verify.Verified)
@@ -30,10 +30,10 @@ func TestAuditoriaOKVerificaPonteAPonta(t *testing.T) {
 	t.Log(dump(r))
 }
 
-func TestAuditoriaDivergenteBloqueadaVerifica(t *testing.T) {
+func TestDivergentBlockedAuditVerifies(t *testing.T) {
 	w := newWorld(t, opts{auditBps: 50})
 	if w.decision.Body["verdict"] != "BLOCK" {
-		t.Fatalf("esperava BLOCK: %v", w.decision.Body)
+		t.Fatalf("expected BLOCK: %v", w.decision.Body)
 	}
 	r := w.verify(w.decision.ID, w.online())
 	expect(t, r, verify.Verified)
@@ -44,19 +44,19 @@ func TestAuditoriaDivergenteBloqueadaVerifica(t *testing.T) {
 	}
 }
 
-func TestAuditoriaIndisponivelBloqueadaVerifica(t *testing.T) {
+func TestUnavailableBlockedAuditVerifies(t *testing.T) {
 	w := newWorld(t, opts{auditBps: 150, auditErr: true})
 	if w.decision.Body["verdict"] != "BLOCK" {
-		t.Fatalf("esperava BLOCK: %v", w.decision.Body)
+		t.Fatalf("expected BLOCK: %v", w.decision.Body)
 	}
 	r := w.verify(w.decision.ID, w.online())
 	expect(t, r, verify.Verified)
-	if status(r, "audit_consistent") != verify.OK || status(r, "audit_raw") != "ausente" {
-		t.Errorf("indisponivel nao tem segunda chamada para conferir:%s", dump(r))
+	if status(r, "audit_consistent") != verify.OK || status(r, "audit_raw") != "absent" {
+		t.Errorf("unavailable has no second call to check:%s", dump(r))
 	}
 }
 
-func TestSemAuditoriaNaPoliticaChecagemNaoSeAplica(t *testing.T) {
+func TestWithoutAuditInThePolicyTheCheckDoesNotApply(t *testing.T) {
 	w := newWorld(t, opts{})
 	r := w.verify(w.decision.ID, w.online())
 	expect(t, r, verify.Verified)
@@ -65,7 +65,7 @@ func TestSemAuditoriaNaPoliticaChecagemNaoSeAplica(t *testing.T) {
 	}
 }
 
-func TestAuditoriaBlockSemPrecoNaoChegouALaPorem(t *testing.T) {
+func TestAuditBlockWithoutPriceNeverGotThere(t *testing.T) {
 	w := newWorld(t, opts{auditBps: 150, block: true})
 	r := w.verify(w.decision.ID, w.online())
 	expect(t, r, verify.Verified)
@@ -74,14 +74,14 @@ func TestAuditoriaBlockSemPrecoNaoChegouALaPorem(t *testing.T) {
 	}
 }
 
-func TestAtacanteApagaAAuditoriaDeUmApprove(t *testing.T) {
+func TestAttackerDeletesTheAuditOfAnApprove(t *testing.T) {
 	w := newWorld(t, opts{auditBps: 150})
 	w.rewrite(w.decision.ID, func(b map[string]any) { delete(b, "audit") })
 	expect(t, w.verify(w.decision.ID, w.offline()), verify.Failed, "audit_policy")
 }
 
-func TestAtacanteAfrouxaATolerancia(t *testing.T) {
-	// A decisao divergente e refeita como se a tolerancia fosse 200 e o status OK.
+func TestAttackerLoosensTheTolerance(t *testing.T) {
+	// The divergent decision is redone as if the tolerance were 200 and the status OK.
 	w := newWorld(t, opts{auditBps: 50})
 	w.rewrite(w.decision.ID, func(b map[string]any) {
 		a := b["audit"].(map[string]any)
@@ -91,7 +91,7 @@ func TestAtacanteAfrouxaATolerancia(t *testing.T) {
 	expect(t, w.verify(w.decision.ID, w.offline()), verify.Failed, "audit_policy")
 }
 
-func TestAtacanteVirouApproveUmaDecisaoDivergente(t *testing.T) {
+func TestAttackerTurnedADivergentDecisionIntoAnApprove(t *testing.T) {
 	w := newWorld(t, opts{auditBps: 50})
 	w.rewrite(w.decision.ID, func(b map[string]any) {
 		b["verdict"] = "APPROVE"
@@ -99,11 +99,11 @@ func TestAtacanteVirouApproveUmaDecisaoDivergente(t *testing.T) {
 		b["expires_at"] = "2026-12-08T12:02:00.000Z"
 		b["audit"].(map[string]any)["status"] = "OK"
 	})
-	// O status OK nao fecha com a divergencia recalculada (86.37 > 50).
+	// The OK status does not match the recomputed divergence (86.37 > 50).
 	expect(t, w.verify(w.decision.ID, w.offline()), verify.Failed, "audit_recomputed")
 }
 
-func TestAtacanteMantemStatusDivergenteMasAprova(t *testing.T) {
+func TestAttackerKeepsDivergentStatusButApproves(t *testing.T) {
 	w := newWorld(t, opts{auditBps: 50})
 	w.rewrite(w.decision.ID, func(b map[string]any) {
 		b["verdict"] = "APPROVE"
@@ -113,20 +113,20 @@ func TestAtacanteMantemStatusDivergenteMasAprova(t *testing.T) {
 	expect(t, w.verify(w.decision.ID, w.offline()), verify.Failed, "audit_consistent")
 }
 
-func TestAtacanteTroca_StatusParaAprovarOQueDivergiu(t *testing.T) {
-	// Aprovado sob a tolerancia certa (150), mas o registro diz DIVERGENT: incoerente.
+func TestAttackerSwapsStatusToApproveWhatDiverged(t *testing.T) {
+	// Approved under the right tolerance (150), but the record says DIVERGENT: inconsistent.
 	w := newWorld(t, opts{auditBps: 150})
 	w.rewrite(w.decision.ID, func(b map[string]any) { b["audit"].(map[string]any)["status"] = "DIVERGENT" })
 	expect(t, w.verify(w.decision.ID, w.offline()), verify.Failed, "audit_consistent")
 }
 
-func TestAtacanteMudaADivergenciaRegistrada(t *testing.T) {
+func TestAttackerChangesTheRecordedDivergence(t *testing.T) {
 	w := newWorld(t, opts{auditBps: 150})
 	w.rewrite(w.decision.ID, func(b map[string]any) { b["audit"].(map[string]any)["divergence_bps"] = "0.10" })
 	expect(t, w.verify(w.decision.ID, w.offline()), verify.Failed, "audit_recomputed")
 }
 
-func TestAtacanteMudaOSegundoPrecoRegistrado(t *testing.T) {
+func TestAttackerChangesTheRecordedSecondPrice(t *testing.T) {
 	w := newWorld(t, opts{auditBps: 150})
 	w.rewrite(w.decision.ID, func(b map[string]any) {
 		a := b["audit"].(map[string]any)
@@ -136,7 +136,7 @@ func TestAtacanteMudaOSegundoPrecoRegistrado(t *testing.T) {
 	expect(t, w.verify(w.decision.ID, w.offline()), verify.Failed, "audit_matches_raw")
 }
 
-func TestAtacanteTrocaOCorpoBrutoDaSegundaFonteComHashRefeito(t *testing.T) {
+func TestAttackerSwapsTheSecondSourceRawBodyWithRedoneHash(t *testing.T) {
 	w := newWorld(t, opts{auditBps: 150})
 	fake := []byte(strings.Replace(string(w.call2.Body), "60.488109884458140768923227499", "59.98", 1))
 	sum := sha256.Sum256(fake)
@@ -146,11 +146,11 @@ func TestAtacanteTrocaOCorpoBrutoDaSegundaFonteComHashRefeito(t *testing.T) {
 	r := w.verify(w.decision.ID, w.offline())
 	expect(t, r, verify.Failed, "audit_matches_raw")
 	if status(r, "audit_raw") != verify.OK {
-		t.Error("com o hash refeito o corpo bruto fecha; o preco registrado e que nao bate")
+		t.Error("with the hash redone the raw body closes; it is the recorded price that does not match")
 	}
 }
 
-func TestCorpoBrutoDaSegundaFonteAdulteradoSemRefazerOHash(t *testing.T) {
+func TestSecondSourceRawBodyTamperedWithoutRedoingTheHash(t *testing.T) {
 	w := newWorld(t, opts{auditBps: 150})
 	if _, err := w.attacker().Exec(`UPDATE api_calls SET body = replace(body, '60.4881', '59.9999') WHERE id = ?`, w.call2.ID); err != nil {
 		t.Fatal(err)
@@ -158,7 +158,7 @@ func TestCorpoBrutoDaSegundaFonteAdulteradoSemRefazerOHash(t *testing.T) {
 	expect(t, w.verify(w.decision.ID, w.offline()), verify.Failed, "audit_raw")
 }
 
-func TestChamadaDaSegundaFonteApagadaReprova(t *testing.T) {
+func TestDeletedSecondSourceCallFails(t *testing.T) {
 	w := newWorld(t, opts{auditBps: 150})
 	if _, err := w.attacker().Exec(`DELETE FROM api_calls WHERE id = ?`, w.call2.ID); err != nil {
 		t.Fatal(err)
@@ -166,7 +166,7 @@ func TestChamadaDaSegundaFonteApagadaReprova(t *testing.T) {
 	expect(t, w.verify(w.decision.ID, w.offline()), verify.Failed, "audit_raw")
 }
 
-func TestAuditoriaEmDecisaoDeUmaPoliticaQueNaoAExige(t *testing.T) {
+func TestAuditInADecisionOfAPolicyThatDoesNotRequireIt(t *testing.T) {
 	w := newWorld(t, opts{})
 	w.rewrite(w.decision.ID, func(b map[string]any) {
 		b["audit"] = map[string]any{"status": "OK", "tolerance_bps": int64(500), "divergence_bps": "1.00"}
@@ -174,7 +174,7 @@ func TestAuditoriaEmDecisaoDeUmaPoliticaQueNaoAExige(t *testing.T) {
 	expect(t, w.verify(w.decision.ID, w.offline()), verify.Failed, "audit_policy")
 }
 
-func TestAuditoriaIndisponivelMasAprovada(t *testing.T) {
+func TestUnavailableAuditButApproved(t *testing.T) {
 	w := newWorld(t, opts{auditBps: 150, auditErr: true})
 	w.rewrite(w.decision.ID, func(b map[string]any) {
 		b["verdict"] = "APPROVE"
@@ -184,18 +184,18 @@ func TestAuditoriaIndisponivelMasAprovada(t *testing.T) {
 	expect(t, w.verify(w.decision.ID, w.offline()), verify.Failed, "audit_consistent")
 }
 
-func TestEstadoDeAuditoriaDesconhecido(t *testing.T) {
+func TestUnknownAuditState(t *testing.T) {
 	w := newWorld(t, opts{auditBps: 150})
-	w.rewrite(w.decision.ID, func(b map[string]any) { b["audit"].(map[string]any)["status"] = "TALVEZ" })
+	w.rewrite(w.decision.ID, func(b map[string]any) { b["audit"].(map[string]any)["status"] = "MAYBE" })
 	expect(t, w.verify(w.decision.ID, w.offline()), verify.Failed, "audit_consistent")
 }
 
-// 59.97 x 1.01 = 60.5697: divergencia de exatamente 100 bps contra tolerancia
-// de 100. Valor igual ao limite passa, e o verify tem que concordar.
-func TestDivergenciaExatamenteNaTolerancia(t *testing.T) {
+// 59.97 x 1.01 = 60.5697: divergence of exactly 100 bps against a tolerance of
+// 100. A value equal to the limit passes, and verify has to agree.
+func TestDivergenceExactlyAtTheTolerance(t *testing.T) {
 	w := newWorld(t, opts{auditBps: 100, secondUSD: "60.5697"})
 	if w.decision.Body["verdict"] != "APPROVE" {
-		t.Fatalf("no limite exato a politica aprova: %v", w.decision.Body["reasons"])
+		t.Fatalf("at the exact limit the policy approves: %v", w.decision.Body["reasons"])
 	}
 	r := w.verify(w.decision.ID, w.offline())
 	expect(t, r, verify.VerifiedOffline)
@@ -204,8 +204,8 @@ func TestDivergenciaExatamenteNaTolerancia(t *testing.T) {
 	}
 }
 
-func TestAtacanteTrocaOMotivoDaDivergencia(t *testing.T) {
-	// BLOCK com status DIVERGENT, mas sem o motivo PRICE_DIVERGENCE.
+func TestAttackerSwapsTheDivergenceReason(t *testing.T) {
+	// BLOCK with status DIVERGENT, but without the PRICE_DIVERGENCE reason.
 	w := newWorld(t, opts{auditBps: 50})
 	w.rewrite(w.decision.ID, func(b map[string]any) {
 		for _, x := range b["reasons"].([]any) {
@@ -215,8 +215,8 @@ func TestAtacanteTrocaOMotivoDaDivergencia(t *testing.T) {
 	expect(t, w.verify(w.decision.ID, w.offline()), verify.Failed, "audit_consistent")
 }
 
-// A tolerancia vale pela politica DA DECISAO, nao pela primeira registrada.
-func TestToleranciaVemDaPoliticaDaDecisao(t *testing.T) {
+// The tolerance comes from the policy OF THE DECISION, not the first one registered.
+func TestToleranceComesFromTheDecisionPolicy(t *testing.T) {
 	w := newWorld(t, opts{auditBps: 150, priorPol: true})
 	r := w.verify(w.decision.ID, w.offline())
 	expect(t, r, verify.VerifiedOffline)

@@ -1,4 +1,4 @@
-# Segredos: nunca versionar
+# Secrets: never version these
 .env
 .env.*
 !.env.example

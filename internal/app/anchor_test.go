@@ -22,7 +22,7 @@ import (
 	"circuitbreaker/internal/verify"
 )
 
-const rpcComSegredo = "https://rpc.exemplo.invalid/v2/SEGREDO-DO-PROVEDOR-123"
+const rpcWithSecret = "https://rpc.example.invalid/v2/PROVIDER-SECRET-123"
 
 func writeKeypair(t *testing.T, dir string, mode os.FileMode) (solana.PrivateKey, string) {
 	t.Helper()
@@ -46,32 +46,32 @@ func writeKeypair(t *testing.T, dir string, mode os.FileMode) (solana.PrivateKey
 }
 
 func anchorEnv(key solana.PrivateKey, path string) map[string]string {
-	return map[string]string{"COINGECKO_API_KEY": fakeKey, "CB_ANCHOR": "1", "SOLANA_RPC_URL": rpcComSegredo,
+	return map[string]string{"COINGECKO_API_KEY": fakeKey, "CB_ANCHOR": "1", "SOLANA_RPC_URL": rpcWithSecret,
 		"GATEWAY_KEYPAIR_PATH": path, "CB_ANCHOR_PUBKEY": key.PublicKey().String()}
 }
 
-func TestAncoragemDesligadaPorPadrao(t *testing.T) {
+func TestAnchoringOffByDefault(t *testing.T) {
 	c, err := LoadConfig(env(map[string]string{"COINGECKO_API_KEY": fakeKey}))
 	if err != nil || c.Anchor {
 		t.Fatalf("anchor=%v err=%v", c.Anchor, err)
 	}
 }
 
-func TestLoadConfigAncoragemRecusa(t *testing.T) {
+func TestLoadConfigAnchoringRefuses(t *testing.T) {
 	key, p := writeKeypair(t, t.TempDir(), 0o600)
 	good := anchorEnv(key, p)
 	if c, err := LoadConfig(env(good)); err != nil || !c.Anchor || c.AnchorEvery <= 0 {
-		t.Fatalf("config valida recusada: %v", err)
+		t.Fatalf("valid config refused: %v", err)
 	}
 	cases := map[string]func(m map[string]string){
-		"valor invalido":     func(m map[string]string) { m["CB_ANCHOR"] = "sim" },
-		"sem RPC":            func(m map[string]string) { delete(m, "SOLANA_RPC_URL") },
-		"sem keypair":        func(m map[string]string) { delete(m, "GATEWAY_KEYPAIR_PATH") },
-		"sem chave publica":  func(m map[string]string) { delete(m, "CB_ANCHOR_PUBKEY") },
-		"chave publica ruim": func(m map[string]string) { m["CB_ANCHOR_PUBKEY"] = "xx" },
-		"RPC sem TLS":        func(m map[string]string) { m["SOLANA_RPC_URL"] = "http://rpc.exemplo.invalid/SEGREDO-DO-PROVEDOR-123" },
-		"RPC com senha": func(m map[string]string) {
-			m["SOLANA_RPC_URL"] = "https://u:SEGREDO-DO-PROVEDOR-123@rpc.exemplo.invalid" // secrets-scan:allow
+		"invalid value":   func(m map[string]string) { m["CB_ANCHOR"] = "yes" },
+		"no RPC":          func(m map[string]string) { delete(m, "SOLANA_RPC_URL") },
+		"no keypair":      func(m map[string]string) { delete(m, "GATEWAY_KEYPAIR_PATH") },
+		"no public key":   func(m map[string]string) { delete(m, "CB_ANCHOR_PUBKEY") },
+		"bad public key":  func(m map[string]string) { m["CB_ANCHOR_PUBKEY"] = "xx" },
+		"RPC without TLS": func(m map[string]string) { m["SOLANA_RPC_URL"] = "http://rpc.example.invalid/PROVIDER-SECRET-123" },
+		"RPC with password": func(m map[string]string) {
+			m["SOLANA_RPC_URL"] = "https://u:PROVIDER-SECRET-123@rpc.example.invalid" // secrets-scan:allow
 		},
 	}
 	for name, mut := range cases {
@@ -79,28 +79,28 @@ func TestLoadConfigAncoragemRecusa(t *testing.T) {
 		mut(m)
 		_, err := LoadConfig(env(m))
 		if !errors.Is(err, ErrConfig) {
-			t.Errorf("%s: esperava ErrConfig, veio %v", name, err)
+			t.Errorf("%s: expected ErrConfig, got %v", name, err)
 			continue
 		}
-		if strings.Contains(err.Error(), "SEGREDO-DO-PROVEDOR") {
-			t.Errorf("%s: o erro vazou o segredo da URL: %v", name, err)
+		if strings.Contains(err.Error(), "PROVIDER-SECRET") {
+			t.Errorf("%s: the error leaked the URL secret: %v", name, err)
 		}
 	}
 }
 
-func TestConfigComAncoragemNaoImprimeARPC(t *testing.T) {
+func TestConfigWithAnchoringDoesNotPrintTheRPC(t *testing.T) {
 	key, p := writeKeypair(t, t.TempDir(), 0o600)
 	c, err := LoadConfig(env(anchorEnv(key, p)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, s := range []string{c.RPCURL.String(), strings.TrimSpace(fmtAll(c))} {
-		if strings.Contains(s, "SEGREDO-DO-PROVEDOR") {
-			t.Fatalf("Config imprimiu a URL do RPC: %s", s)
+		if strings.Contains(s, "PROVIDER-SECRET") {
+			t.Fatalf("Config printed the RPC URL: %s", s)
 		}
 	}
-	if string(c.RPCURL) != rpcComSegredo {
-		t.Error("o valor real tem que seguir acessivel na conversao explicita")
+	if string(c.RPCURL) != rpcWithSecret {
+		t.Error("the real value must remain accessible through the explicit conversion")
 	}
 }
 
@@ -120,24 +120,24 @@ func fakeChain(t *testing.T) *anchortest.Chain {
 	return ch
 }
 
-func TestSubidaRecusaKeypairComPermissaoAberta(t *testing.T) {
+func TestStartupRefusesKeypairWithOpenPermission(t *testing.T) {
 	f := newFixture(t)
 	fakeChain(t)
 	key, p := writeKeypair(t, f.dir, 0o644)
-	f.cfg.Anchor, f.cfg.RPCURL, f.cfg.KeypairPath, f.cfg.AnchorPubkey = true, rpcComSegredo, p, key.PublicKey().String()
+	f.cfg.Anchor, f.cfg.RPCURL, f.cfg.KeypairPath, f.cfg.AnchorPubkey = true, rpcWithSecret, p, key.PublicKey().String()
 	if _, err := Build(context.Background(), f.cfg, quiet(), nil); !errors.Is(err, ErrConfig) {
-		t.Fatalf("esperava recusa, veio %v", err)
+		t.Fatalf("expected refusal, got %v", err)
 	}
 }
 
-func TestSubidaRecusaKeypairQueNaoECorrespondeAChavePublica(t *testing.T) {
+func TestStartupRefusesKeypairThatDoesNotMatchThePublicKey(t *testing.T) {
 	f := newFixture(t)
 	fakeChain(t)
 	_, p := writeKeypair(t, f.dir, 0o600)
 	other, _ := solana.NewRandomPrivateKey()
-	f.cfg.Anchor, f.cfg.RPCURL, f.cfg.KeypairPath, f.cfg.AnchorPubkey = true, rpcComSegredo, p, other.PublicKey().String()
+	f.cfg.Anchor, f.cfg.RPCURL, f.cfg.KeypairPath, f.cfg.AnchorPubkey = true, rpcWithSecret, p, other.PublicKey().String()
 	if _, err := Build(context.Background(), f.cfg, quiet(), nil); !errors.Is(err, ErrConfig) {
-		t.Fatalf("esperava recusa, veio %v", err)
+		t.Fatalf("expected refusal, got %v", err)
 	}
 }
 
@@ -149,15 +149,15 @@ type safeBuf struct {
 func (s *safeBuf) Write(p []byte) (int, error) { s.mu.Lock(); defer s.mu.Unlock(); return s.b.Write(p) }
 func (s *safeBuf) String() string              { s.mu.Lock(); defer s.mu.Unlock(); return s.b.String() }
 
-// A decisao nasce, o loop em segundo plano ancora, e o verify confere ponta a ponta.
-func TestGatewayAncoraEmSegundoPlanoEOVerifyConfere(t *testing.T) {
+// The decision is born, the background loop anchors it, and verify checks it end to end.
+func TestGatewayAnchorsInTheBackgroundAndVerifyChecksIt(t *testing.T) {
 	f := newFixture(t)
 	ch := fakeChain(t)
 	key, p := writeKeypair(t, f.dir, 0o600)
 	l, _ := net.Listen("tcp", "127.0.0.1:0")
 	f.cfg.Listen = l.Addr().String()
 	l.Close()
-	f.cfg.Anchor, f.cfg.RPCURL, f.cfg.KeypairPath, f.cfg.AnchorPubkey = true, rpcComSegredo, p, key.PublicKey().String()
+	f.cfg.Anchor, f.cfg.RPCURL, f.cfg.KeypairPath, f.cfg.AnchorPubkey = true, rpcWithSecret, p, key.PublicKey().String()
 	f.cfg.AnchorEvery = 20 * time.Millisecond
 	logs := &safeBuf{}
 	a, err := Build(context.Background(), f.cfg, log.New(logs, "", 0), nil)
@@ -181,14 +181,14 @@ func TestGatewayAncoraEmSegundoPlanoEOVerifyConfere(t *testing.T) {
 	if code != 200 || out["verdict"] != "APPROVE" {
 		t.Fatalf("%d %v", code, out)
 	}
-	decID := "dec_agente-a_req-00000001"
+	decID := "dec_agent-a_req-00000001"
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		if _, err := a.Store.GetEvidence(context.Background(), anchor.AnchorID(decID)); err == nil {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("a ancora nao apareceu; logs:\n%s", logs.String())
+			t.Fatalf("the anchor did not appear; logs:\n%s", logs.String())
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
@@ -196,27 +196,27 @@ func TestGatewayAncoraEmSegundoPlanoEOVerifyConfere(t *testing.T) {
 	select {
 	case err := <-done:
 		if err != nil {
-			t.Fatalf("encerramento: %v", err)
+			t.Fatalf("shutdown: %v", err)
 		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("o servidor nao encerrou com a ancoragem ligada")
+		t.Fatal("the server did not shut down with anchoring on")
 	}
 	rep := verify.Verify(context.Background(), a.Store, decID, verify.Options{Chain: ch, Signer: key.PublicKey()})
 	if rep.Verdict() != verify.Verified {
-		t.Fatalf("veredito %s: %+v", rep.Verdict(), rep.Checks)
+		t.Fatalf("verdict %s: %+v", rep.Verdict(), rep.Checks)
 	}
-	if strings.Contains(logs.String(), "SEGREDO-DO-PROVEDOR") {
-		t.Fatal("log vazou a URL do RPC")
+	if strings.Contains(logs.String(), "PROVIDER-SECRET") {
+		t.Fatal("log leaked the RPC URL")
 	}
 }
 
-// Rede fora nao derruba o gateway: a decisao segue valendo e a ancora fica pendente.
-func TestRedeForaNaoDerrubaOGateway(t *testing.T) {
+// A network outage does not take the gateway down: the decision still counts and the anchor stays pending.
+func TestNetworkOutageDoesNotTakeTheGatewayDown(t *testing.T) {
 	f := newFixture(t)
 	ch := fakeChain(t)
-	ch.FailBlockhash = errors.New("FALHA INJETADA: rede fora " + rpcComSegredo)
+	ch.FailBlockhash = errors.New("INJECTED FAILURE: network down " + rpcWithSecret)
 	key, p := writeKeypair(t, f.dir, 0o600)
-	f.cfg.Anchor, f.cfg.RPCURL, f.cfg.KeypairPath, f.cfg.AnchorPubkey = true, rpcComSegredo, p, key.PublicKey().String()
+	f.cfg.Anchor, f.cfg.RPCURL, f.cfg.KeypairPath, f.cfg.AnchorPubkey = true, rpcWithSecret, p, key.PublicKey().String()
 	f.cfg.AnchorEvery = 20 * time.Millisecond
 	a, err := Build(context.Background(), f.cfg, quiet(), nil)
 	if err != nil {
@@ -230,16 +230,16 @@ func TestRedeForaNaoDerrubaOGateway(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 	defer cancel()
-	a.anchorLoop(ctx) // varias voltas, todas falham, nenhuma derruba
-	if _, err := a.Store.GetEvidence(context.Background(), anchor.AnchorID("dec_agente-a_req-00000001")); err == nil {
-		t.Fatal("nao pode existir ancora sem confirmacao")
+	a.anchorLoop(ctx) // several rounds, all fail, none takes it down
+	if _, err := a.Store.GetEvidence(context.Background(), anchor.AnchorID("dec_agent-a_req-00000001")); err == nil {
+		t.Fatal("there can be no anchor without confirmation")
 	}
 }
 
-func TestLoadConfigLimiteDePedidos(t *testing.T) {
+func TestLoadConfigRequestLimit(t *testing.T) {
 	base := map[string]string{"COINGECKO_API_KEY": fakeKey}
 	if c, err := LoadConfig(env(base)); err != nil || c.RatePerMinute != 0 {
-		t.Fatalf("padrao: %v %v", c.RatePerMinute, err)
+		t.Fatalf("default: %v %v", c.RatePerMinute, err)
 	}
 	base["CB_RATE_PER_MINUTE"] = "120"
 	if c, err := LoadConfig(env(base)); err != nil || c.RatePerMinute != 120 {
@@ -250,12 +250,12 @@ func TestLoadConfigLimiteDePedidos(t *testing.T) {
 		_, err := LoadConfig(env(base))
 		if v == " " {
 			if err != nil {
-				t.Errorf("espaco vale como vazio: %v", err)
+				t.Errorf("a space counts as empty: %v", err)
 			}
 			continue
 		}
 		if !errors.Is(err, ErrConfig) {
-			t.Errorf("%q deveria ser recusado, veio %v", v, err)
+			t.Errorf("%q should be refused, got %v", v, err)
 		}
 	}
 }

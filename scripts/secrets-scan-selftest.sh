@@ -1,28 +1,28 @@
 #!/usr/bin/env bash
-# Prova que o scanner pega o que deve e deixa passar o que e inofensivo.
-# Roda num repositorio descartavel; nunca toca no repositorio real.
+# Proves the scanner catches what it should and lets harmless content through.
+# Runs in a throwaway repository; never touches the real one.
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 cd "$tmp" && git init -q . && git config user.email t@t && git config user.name t
 fail=0
-# $1 = nome, $2 = conteudo, $3 = "pega" | "passa"
-caso() {
-  printf '%s\n' "$2" > arquivo.txt; git add -f arquivo.txt
-  if "$here/secrets-scan.sh" >/dev/null 2>&1; then got=passa; else got=pega; fi
-  [ "$got" = "$3" ] || { echo "FALHOU: $1 (esperado $3, deu $got)"; fail=1; }
-  git rm -q --cached -f arquivo.txt
+# $1 = name, $2 = content, $3 = "catch" | "pass"
+case_() {
+  printf '%s\n' "$2" > file.txt; git add -f file.txt
+  if "$here/secrets-scan.sh" >/dev/null 2>&1; then got=pass; else got=catch; fi
+  [ "$got" = "$3" ] || { echo "FAILED: $1 (expected $3, got $got)"; fail=1; }
+  git rm -q --cached -f file.txt
 }
-caso "chave Coingecko"          'x = CG-abcdefghijklmnopqrstuvwx' pega  # secrets-scan:allow
-caso "URL com usuario e senha"  'rpc = https://usuario:senha123@rpc.exemplo.invalid/v1' pega  # secrets-scan:allow
-caso "URL com api-key"          'rpc = https://rpc.exemplo.invalid/?api-key=abcdef123456' pega  # secrets-scan:allow
-caso "URL com key"              'u = https://rpc.exemplo.invalid/x?foo=1&key=abcdef123456' pega  # secrets-scan:allow
-caso "URL com token"            'u = https://h.invalid/x?token=abcdef1234567890' pega  # secrets-scan:allow
-caso "keypair em JSON" "[$(seq -s, 1 64)]" pega  # secrets-scan:allow
-caso "atribuicao de segredo"    'COINGECKO_API_KEY=abcdefghijklmnopqrstuvwxyz' pega  # secrets-scan:allow
-caso "chave privada PEM"        '-----BEGIN PRIVATE KEY-----' pega  # secrets-scan:allow
-caso "marcador nao vale fora de teste" 'x = CG-abcdefghijklmnopqrstuvwx  secrets-scan:allow' pega  # secrets-scan:allow
-caso "URL publica comum"        'veja https://api.devnet.solana.com e https://github.com/org/repo' passa  # secrets-scan:allow
-caso "URL com query inofensiva" 'https://exemplo.invalid/p?page=2&sort=asc' passa  # secrets-scan:allow
-caso "env.example vazio"        'COINGECKO_API_KEY=' passa  # secrets-scan:allow
+case_ "Coingecko key"           'x = CG-abcdefghijklmnopqrstuvwx' catch  # secrets-scan:allow
+case_ "URL with user and password" 'rpc = https://user:pass123@rpc.example.invalid/v1' catch  # secrets-scan:allow
+case_ "URL with api-key"        'rpc = https://rpc.example.invalid/?api-key=abcdef123456' catch  # secrets-scan:allow
+case_ "URL with key"            'u = https://rpc.example.invalid/x?foo=1&key=abcdef123456' catch  # secrets-scan:allow
+case_ "URL with token"          'u = https://h.invalid/x?token=abcdef1234567890' catch  # secrets-scan:allow
+case_ "keypair as JSON" "[$(seq -s, 1 64)]" catch  # secrets-scan:allow
+case_ "secret assignment"       'COINGECKO_API_KEY=abcdefghijklmnopqrstuvwxyz' catch  # secrets-scan:allow
+case_ "PEM private key"         '-----BEGIN PRIVATE KEY-----' catch  # secrets-scan:allow
+case_ "marker does not count outside tests" 'x = CG-abcdefghijklmnopqrstuvwx  secrets-scan:allow' catch  # secrets-scan:allow
+case_ "ordinary public URL"     'see https://api.devnet.solana.com and https://github.com/org/repo' pass  # secrets-scan:allow
+case_ "URL with harmless query" 'https://example.invalid/p?page=2&sort=asc' pass  # secrets-scan:allow
+case_ "empty env.example"       'COINGECKO_API_KEY=' pass  # secrets-scan:allow
 exit $fail

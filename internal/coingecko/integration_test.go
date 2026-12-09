@@ -12,16 +12,16 @@ import (
 	"circuitbreaker/internal/store"
 )
 
-// Chamada real a Coingecko (1 requisicao, /ping). Roda com:
+// Real Coingecko call (1 request, /ping). Run with:
 //
 //	make test-integration
 //
-// A chave vem do ambiente (COINGECKO_API_KEY); o Makefile a le do .env sem
-// imprimir.
-func TestPingReal(t *testing.T) {
+// The key comes from the environment (COINGECKO_API_KEY); the Makefile reads
+// it from .env without printing it.
+func TestRealPing(t *testing.T) {
 	key := os.Getenv("COINGECKO_API_KEY")
 	if key == "" {
-		t.Skip("COINGECKO_API_KEY nao definida")
+		t.Skip("COINGECKO_API_KEY not set")
 	}
 	st, err := store.Open(":memory:")
 	if err != nil {
@@ -39,12 +39,12 @@ func TestPingReal(t *testing.T) {
 		t.Fatalf("ping: %v", err)
 	}
 	if rec.Status != 200 || rec.BodySHA256 == "" || len(rec.Body) == 0 {
-		t.Fatalf("registro inesperado: status=%d bytes=%d", rec.Status, len(rec.Body))
+		t.Fatalf("unexpected record: status=%d bytes=%d", rec.Status, len(rec.Body))
 	}
 	back, err := st.GetCall(ctx, rec.ID)
 	if err != nil || back.BodySHA256 != rec.BodySHA256 {
-		t.Fatalf("registro nao voltou do banco: %v", err)
+		t.Fatalf("record did not come back from the database: %v", err)
 	}
-	t.Logf("HTTP %d, %d bytes, sha256=%s, %d ms, tentativas=%d, chamadas HTTP=%d",
+	t.Logf("HTTP %d, %d bytes, sha256=%s, %d ms, attempts=%d, HTTP calls=%d",
 		rec.Status, len(rec.Body), rec.BodySHA256, rec.DurationMs, rec.Attempts, c.Calls())
 }

@@ -29,40 +29,41 @@ const (
 	lockStripes    = 64
 )
 
-// Ledger e o que o gateway precisa do armazenamento de evidencia.
+// Ledger is what the gateway needs from the evidence storage.
 type Ledger interface {
 	AppendEvidence(ctx context.Context, r *evidence.Record) error
 	GetEvidence(ctx context.Context, id string) (*evidence.Record, error)
 	ListEvidenceByTypeSince(ctx context.Context, typ string, since time.Time) ([]*evidence.Record, error)
 }
 
-// QuoteSource entrega o preco em USD do mint de mainnet do ativo.
+// QuoteSource delivers the USD price of the mainnet mint of the asset.
 type QuoteSource interface {
 	Price(ctx context.Context, a market.Asset) (*market.Quote, error)
 }
 
-// AuditSource confere o preco principal por uma segunda fonte (T6.1). So e
-// consultada quando a politica exige auditoria.
+// AuditSource checks the primary price against a second source (T6.1). It is
+// only queried when the policy requires an audit.
 type AuditSource interface {
 	Audit(ctx context.Context, a market.Asset, primary *market.Quote) *market.Audit
 }
 
-// CoingeckoQuotes e a fonte de producao: /simple/token_price, que informa o
-// instante do preco.
+// CoingeckoQuotes is the production source: /simple/token_price, which reports
+// the price timestamp.
 type CoingeckoQuotes struct{ Client market.Getter }
 
-// Price implementa QuoteSource.
+// Price implements QuoteSource.
 func (c CoingeckoQuotes) Price(ctx context.Context, a market.Asset) (*market.Quote, error) {
 	return market.SimplePrice(ctx, c.Client, a)
 }
 
-// Audit implementa AuditSource com o preco onchain do mesmo mint.
+// Audit implements AuditSource with the onchain price of the same mint.
 func (c CoingeckoQuotes) Audit(ctx context.Context, a market.Asset, primary *market.Quote) *market.Audit {
 	return market.AuditPrice(ctx, c.Client, a, primary)
 }
 
-// Config monta o handler. Tudo e obrigatorio, menos Now, Log, RatePerMinute e
-// Audit (que passa a ser obrigatorio quando a politica exige auditoria).
+// Config builds the handler. Everything is required except Now, Log,
+// RatePerMinute and Audit (which becomes required when the policy requires an
+// audit).
 type Config struct {
 	Agents   *Agents
 	Registry *market.Registry
@@ -72,25 +73,25 @@ type Config struct {
 	Audit    AuditSource
 	Now      func() time.Time
 	Log      *log.Logger
-	// RatePerMinute e o limite de pedidos por agente (0 = DefaultRatePerMinute).
+	// RatePerMinute is the per-agent request limit (0 = DefaultRatePerMinute).
 	RatePerMinute int
 }
 
-// Handler e o http.Handler do gateway.
+// Handler is the gateway http.Handler.
 type Handler struct {
 	cfg      Config
 	keyLocks [lockStripes]sync.Mutex
-	decideMu sync.Mutex // serializa "gasto do dia -> decisao -> gravacao"
+	decideMu sync.Mutex // serializes "daily spend -> decision -> storing"
 	limit    *limiter
 }
 
-// New valida a configuracao.
+// New validates the configuration.
 func New(cfg Config) (*Handler, error) {
 	if cfg.Agents == nil || cfg.Registry == nil || cfg.Policy == nil || cfg.Ledger == nil || cfg.Quotes == nil {
-		return nil, errors.New("gateway: Agents, Registry, Policy, Ledger e Quotes sao obrigatorios")
+		return nil, errors.New("gateway: Agents, Registry, Policy, Ledger and Quotes are required")
 	}
 	if cfg.Policy.AuditEnabled() && cfg.Audit == nil {
-		return nil, errors.New("gateway: a politica exige auditoria por segunda fonte, mas Audit nao foi configurado")
+		return nil, errors.New("gateway: the policy requires a second-source audit, but Audit was not configured")
 	}
 	if cfg.Now == nil {
 		cfg.Now = time.Now
@@ -105,8 +106,8 @@ type discard struct{}
 
 func (discard) Write(p []byte) (int, error) { return len(p), nil }
 
-// Server devolve um http.Server com os timeouts que impedem conexao lenta de
-// segurar o gateway.
+// Server returns an http.Server with the timeouts that keep a slow connection
+// from holding the gateway.
 func (h *Handler) Server(addr string) *http.Server {
 	return &http.Server{
 		Addr: addr, Handler: h,
@@ -118,7 +119,7 @@ func (h *Handler) Server(addr string) *http.Server {
 	}
 }
 
-// ServeHTTP roteia. Qualquer outra rota ou metodo e recusado.
+// ServeHTTP routes. Any other route or method is refused.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	setSecurityHeaders(w)
 	switch r.URL.Path {
@@ -140,20 +141,20 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleRequest(w http.ResponseWriter, r *http.Request) {
-	// 1. Autenticacao antes de ler o corpo.
+	// 1. Authentication before reading the body.
 	agentID, ok := h.cfg.Agents.Authenticate(bearerToken(r))
 	if !ok {
 		w.Header().Set("WWW-Authenticate", `Bearer realm="circuit-breaker"`)
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 		return
 	}
-	// 1b. Limite por agente, depois da autenticacao e antes de qualquer custo.
+	// 1b. Per-agent limit, after authentication and before any cost.
 	if ok, wait := h.limit.allow(agentID, h.cfg.Now()); !ok {
 		w.Header().Set("Retry-After", strconv.Itoa(int(wait/time.Second)))
 		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "rate_limited"})
 		return
 	}
-	// 2. Formato do pedido.
+	// 2. Request format.
 	if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" {
 		writeJSON(w, http.StatusUnsupportedMediaType, map[string]string{"error": "content_type_must_be_application_json"})
 		return
@@ -181,8 +182,9 @@ func (h *Handler) handleRequest(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, status, resp)
 }
 
-// decisionID e deterministico: o mesmo (agente, request_id) cai sempre no
-// mesmo registro, e a unicidade do banco e a ultima barreira contra duplicata.
+// decisionID is deterministic: the same (agent, request_id) always lands on
+// the same record, and database uniqueness is the last barrier against a
+// duplicate.
 func decisionID(agentID, requestID string) string { return "dec_" + agentID + "_" + requestID }
 
 func (h *Handler) process(ctx context.Context, agentID string, req *Request) (any, int) {
@@ -190,7 +192,7 @@ func (h *Handler) process(ctx context.Context, agentID string, req *Request) (an
 	unlock := h.lockKey(id)
 	defer unlock()
 
-	// Repetido? Devolve a decisao original, sem reavaliar nem chamar a Coingecko.
+	// Repeated? Return the original decision, without re-evaluating or calling Coingecko.
 	existing, err := h.cfg.Ledger.GetEvidence(ctx, id)
 	switch {
 	case err == nil:
@@ -199,30 +201,30 @@ func (h *Handler) process(ctx context.Context, agentID string, req *Request) (an
 		}
 		return responseFrom(existing, true), http.StatusOK
 	case !errors.Is(err, store.ErrNotFound):
-		h.cfg.Log.Printf("agente=%s request=%s erro=ler_decisao_existente: %v", agentID, req.RequestID, err)
+		h.cfg.Log.Printf("agent=%s request=%s error=reading_existing_decision: %v", agentID, req.RequestID, err)
 		return internalError(), http.StatusInternalServerError
 	}
 
-	// Ativo e preco (fora do lock global: a rede e lenta).
+	// Asset and price (outside the global lock: the network is slow).
 	in := policy.Inputs{Intent: policy.Intent{
 		RequestID: req.RequestID, Agent: agentID, Symbol: req.Asset, Amount: req.Amount, Destination: req.Destination,
 	}}
 	if asset, err := h.cfg.Registry.BySymbol(req.Asset); err != nil {
-		in.QuoteErr = err // fora da allowlist de ativos: NO_COVERAGE
+		in.QuoteErr = err // outside the asset allowlist: NO_COVERAGE
 	} else {
 		in.Asset = asset
 		in.Quote, in.QuoteErr = h.cfg.Quotes.Price(ctx, asset)
 		if in.QuoteErr != nil {
 			in.Quote = nil
 		}
-		// Segunda fonte: so quando a politica exige e ha preco a conferir.
+		// Second source: only when the policy requires it and there is a price to check.
 		if in.Quote != nil && h.cfg.Policy.AuditEnabled() {
 			in.Audit = h.cfg.Audit.Audit(ctx, asset, in.Quote)
 		}
 	}
 
-	// Decisao: gasto do dia, avaliacao e gravacao em bloco unico, para duas
-	// aprovacoes simultaneas nao passarem juntas do limite diario.
+	// Decision: daily spend, evaluation and storing as a single block, so two
+	// simultaneous approvals cannot together exceed the daily limit.
 	h.decideMu.Lock()
 	defer h.decideMu.Unlock()
 	in.Now = h.cfg.Now()
@@ -233,7 +235,7 @@ func (h *Handler) process(ctx context.Context, agentID string, req *Request) (an
 	d := h.cfg.Policy.Evaluate(in)
 	rec, err := d.Record(id, "")
 	if err != nil {
-		h.cfg.Log.Printf("agente=%s request=%s erro=montar_evidencia: %v", agentID, req.RequestID, err)
+		h.cfg.Log.Printf("agent=%s request=%s error=building_evidence: %v", agentID, req.RequestID, err)
 		return internalError(), http.StatusInternalServerError
 	}
 	if err := h.cfg.Ledger.AppendEvidence(ctx, rec); err != nil {
@@ -242,21 +244,21 @@ func (h *Handler) process(ctx context.Context, agentID string, req *Request) (an
 				return responseFrom(again, true), http.StatusOK
 			}
 		}
-		h.cfg.Log.Printf("agente=%s request=%s erro=gravar_evidencia: %v", agentID, req.RequestID, err)
+		h.cfg.Log.Printf("agent=%s request=%s error=storing_evidence: %v", agentID, req.RequestID, err)
 		return internalError(), http.StatusInternalServerError
 	}
 	codes := make([]string, len(d.Reasons))
 	for i, r := range d.Reasons {
 		codes[i] = r.Code
 	}
-	h.cfg.Log.Printf("agente=%s request=%s decisao=%s verdict=%s motivos=%s", agentID, req.RequestID, id, d.Verdict, strings.Join(codes, ","))
+	h.cfg.Log.Printf("agent=%s request=%s decision=%s verdict=%s reasons=%s", agentID, req.RequestID, id, d.Verdict, strings.Join(codes, ","))
 	return responseFrom(rec, false), http.StatusOK
 }
 
-// dailySpent soma o valor das decisoes APPROVE da janela movel de 24 h, de
-// todos os agentes (o limite e da carteira, nao do agente). Aprovado e ainda
-// nao executado conta como gasto: e a escolha conservadora. Qualquer registro
-// ilegivel e erro, e erro vira BLOCK.
+// dailySpent sums the value of the APPROVE decisions in the sliding 24 h
+// window, from all agents (the limit belongs to the wallet, not to the agent).
+// Approved-but-not-yet-executed counts as spent: it is the conservative choice.
+// Any unreadable record is an error, and an error becomes BLOCK.
 func (h *Handler) dailySpent(ctx context.Context, now time.Time) (*big.Rat, error) {
 	recs, err := h.cfg.Ledger.ListEvidenceByTypeSince(ctx, policy.TypeDecision, now.Add(-dailyWindow))
 	if err != nil {
@@ -271,7 +273,7 @@ func (h *Handler) dailySpent(ctx context.Context, now time.Time) (*big.Rat, erro
 		s, _ := val["value_usd"].(string)
 		v, ok := new(big.Rat).SetString(s)
 		if !ok || v.Sign() < 0 {
-			return nil, fmt.Errorf("decisao %s aprovada sem valor legivel", r.ID)
+			return nil, fmt.Errorf("decision %s approved without a readable value", r.ID)
 		}
 		total.Add(total, v)
 	}
@@ -299,9 +301,9 @@ type response struct {
 	ValuationNetwork string   `json:"valuation_network"`
 }
 
-// responseFrom monta a resposta so a partir do registro gravado: a resposta
-// nova e a repetida saem do mesmo lugar e nao podem divergir. So codigos de
-// motivo vao ao agente; o detalhe fica na evidencia.
+// responseFrom builds the response only from the stored record: the new and
+// the repeated response come from the same place and cannot diverge. Only
+// reason codes go to the agent; the detail stays in the evidence.
 func responseFrom(rec *evidence.Record, dup bool) response {
 	in, _ := rec.Body["intent"].(map[string]any)
 	out := response{

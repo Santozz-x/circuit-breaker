@@ -32,12 +32,12 @@ func newCall(id string, body string) coingecko.CallRecord {
 		FetchedAt: time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC), Status: 200, Attempts: 1,
 		Body: []byte(body), DurationMs: 12,
 	}
-	// hash calculado pelo proprio pacote via cliente real nao cabe aqui; usa VerifyBody ao contrario:
+	// a hash computed by the real client does not fit here; compute it directly:
 	c.BodySHA256 = hashHex(c.Body)
 	return c
 }
 
-func TestEvidenciaIdaEVolta(t *testing.T) {
+func TestEvidenceRoundTrip(t *testing.T) {
 	s, err := Open(":memory:")
 	if err != nil {
 		t.Fatal(err)
@@ -51,25 +51,25 @@ func TestEvidenciaIdaEVolta(t *testing.T) {
 	if err != nil || got.Hash != r.Hash {
 		t.Fatalf("got=%v err=%v", got, err)
 	}
-	if _, err := s.GetEvidence(ctx, "nao_existe"); !errors.Is(err, ErrNotFound) {
-		t.Errorf("esperava ErrNotFound: %v", err)
+	if _, err := s.GetEvidence(ctx, "does_not_exist"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("expected ErrNotFound: %v", err)
 	}
 	if err := s.AppendEvidence(ctx, r); !errors.Is(err, ErrDuplicate) {
-		t.Errorf("esperava ErrDuplicate: %v", err)
+		t.Errorf("expected ErrDuplicate: %v", err)
 	}
 }
 
-func TestRecusaRegistroComHashErrado(t *testing.T) {
+func TestRefusesRecordWithWrongHash(t *testing.T) {
 	s, _ := Open(":memory:")
 	defer s.Close()
 	r := newRec(t, "dec_1")
-	r.Body["amount_lamports"] = int64(999999) // mexeu depois de selar
+	r.Body["amount_lamports"] = int64(999999) // changed after sealing
 	if err := s.AppendEvidence(ctx, r); !errors.Is(err, evidence.ErrHashMismatch) {
-		t.Fatalf("esperava ErrHashMismatch: %v", err)
+		t.Fatalf("expected ErrHashMismatch: %v", err)
 	}
 }
 
-func TestImutabilidade(t *testing.T) {
+func TestImmutability(t *testing.T) {
 	s, _ := Open(":memory:")
 	defer s.Close()
 	if err := s.AppendEvidence(ctx, newRec(t, "dec_1")); err != nil {
@@ -85,11 +85,11 @@ func TestImutabilidade(t *testing.T) {
 		`DELETE FROM api_calls`,
 	} {
 		_, err := s.db.Exec(q)
-		if err == nil || !strings.Contains(err.Error(), "imutavel") {
-			t.Errorf("%q deveria ser recusado pelo gatilho, veio %v", q, err)
+		if err == nil || !strings.Contains(err.Error(), "immutable") {
+			t.Errorf("%q should be refused by the trigger, got %v", q, err)
 		}
 	}
-	// E os dados continuam la.
+	// And the data is still there.
 	if _, err := s.GetEvidence(ctx, "dec_1"); err != nil {
 		t.Error(err)
 	}
@@ -98,7 +98,7 @@ func TestImutabilidade(t *testing.T) {
 	}
 }
 
-func TestListaEmOrdemDeInsercao(t *testing.T) {
+func TestListsInInsertionOrder(t *testing.T) {
 	s, _ := Open(":memory:")
 	defer s.Close()
 	for _, id := range []string{"b", "a", "c"} {
@@ -106,17 +106,17 @@ func TestListaEmOrdemDeInsercao(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// Mesmo conteudo e tempo geram o mesmo hash; ids diferentes mudam o hash.
+	// Same content and time give the same hash; different ids change the hash.
 	list, err := s.ListEvidence(ctx)
 	if err != nil || len(list) != 3 || list[0].ID != "b" || list[1].ID != "a" || list[2].ID != "c" {
-		t.Fatalf("lista: %v err=%v", list, err)
+		t.Fatalf("list: %v err=%v", list, err)
 	}
 }
 
-func TestChamadaBrutaPreservaOsBytes(t *testing.T) {
+func TestRawCallPreservesTheBytes(t *testing.T) {
 	s, _ := Open(":memory:")
 	defer s.Close()
-	body := "{ \"a\": 1 }\n\x00\xff" // nao reformata, nao exige UTF-8
+	body := "{ \"a\": 1 }\n\x00\xff" // not reformatted, UTF-8 not required
 	if err := s.RecordCall(ctx, newCall("cg_1", body)); err != nil {
 		t.Fatal(err)
 	}
@@ -125,13 +125,13 @@ func TestChamadaBrutaPreservaOsBytes(t *testing.T) {
 		t.Fatalf("got=%+v err=%v", got, err)
 	}
 	if err := s.RecordCall(ctx, newCall("cg_1", body)); !errors.Is(err, ErrDuplicate) {
-		t.Errorf("esperava ErrDuplicate: %v", err)
+		t.Errorf("expected ErrDuplicate: %v", err)
 	}
 }
 
-// Adulteracao por fora do codigo (acesso direto ao arquivo): a leitura tem que
-// acusar. O gatilho e removido de proposito para simular quem tem o arquivo.
-func TestLeituraAcusaAdulteracaoPorFora(t *testing.T) {
+// Tampering from outside the code (direct access to the file): reading must
+// report it. The trigger is removed on purpose to simulate whoever holds the file.
+func TestReadReportsTamperingFromOutside(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "t.db")
 	s, err := Open(path)
 	if err != nil {
@@ -154,14 +154,14 @@ func TestLeituraAcusaAdulteracaoPorFora(t *testing.T) {
 		}
 	}
 	if _, err := s.GetEvidence(ctx, "dec_1"); err == nil {
-		t.Error("evidencia adulterada deveria falhar na leitura")
+		t.Error("tampered evidence should fail on read")
 	}
 	if _, err := s.GetCall(ctx, "cg_1"); !errors.Is(err, coingecko.ErrBodyHashMismatch) {
-		t.Errorf("chamada adulterada: %v", err)
+		t.Errorf("tampered call: %v", err)
 	}
 }
 
-func TestPersisteEmDisco(t *testing.T) {
+func TestPersistsOnDisk(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "t.db")
 	s, err := Open(path)
 	if err != nil {
@@ -177,7 +177,7 @@ func TestPersisteEmDisco(t *testing.T) {
 	}
 	defer s2.Close()
 	if _, err := s2.GetEvidence(ctx, "dec_1"); err != nil {
-		t.Fatalf("depois de reabrir: %v", err)
+		t.Fatalf("after reopening: %v", err)
 	}
 }
 
@@ -186,11 +186,11 @@ func hashHex(b []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func TestCaminhoDoBancoComCaracteresDeURIERecusado(t *testing.T) {
+func TestDatabasePathWithURICharactersIsRefused(t *testing.T) {
 	for _, p := range []string{"", "x.db?mode=ro", "a#b.db", "a%20b.db"} {
 		if s, err := Open(p); err == nil {
 			s.Close()
-			t.Errorf("%q deveria ser recusado", p)
+			t.Errorf("%q should be refused", p)
 		}
 	}
 }

@@ -1,56 +1,56 @@
 # Circuit Breaker
 
-Gateway entre agentes autonomos e uma carteira Solana. O agente pede uma transferencia; o gateway valida o pedido, busca o preco na Coingecko, aplica uma politica deterministica e grava a decisao como **evidencia verificavel** (JSON canonico, SHA-256, chamada bruta da Coingecko guardada com hash). Falhou algo: **BLOCK**, nunca autorizacao implicita.
+A gateway between autonomous agents and a Solana wallet. An agent asks for a transfer; the gateway validates the request, fetches the price from Coingecko, applies a deterministic policy and records the decision as **verifiable evidence** (canonical JSON, SHA-256, the raw Coingecko response stored with its hash). If anything fails the answer is **BLOCK**, never an implicit authorization.
 
-Execucao na **devnet**; valoracao em USD com dados da **mainnet** (a Coingecko nao indexa devnet). Cada registro rotula as duas redes.
+Execution happens on **devnet**; USD valuation uses **mainnet** data (Coingecko does not index devnet). Every record labels both networks.
 
-> Estado: hackathon Long Tail (trilha AI Agents), em desenvolvimento. Hoje existem: evidencia, cliente Coingecko, ativos, politica, API do gateway, ancora Memo na devnet, `cbctl verify` e o auditor determinista de preco por segunda fonte. **Ainda nao existem**: executor, breaker por ativo e agente LLM.
+> Status: Long Tail hackathon (AI Agents track), in development. What exists today: evidence, Coingecko client, assets, policy, gateway API, Memo anchor on devnet, `cbctl verify` and the deterministic second-source price auditor. **Not built yet**: executor, per-asset breaker and LLM agent.
 
-## Rodar
+## Run
 
-Requisitos: Go 1.26+, uma chave Coingecko (Analyst do hackathon ou propria).
+Requirements: Go 1.26+, a Coingecko API key (the hackathon Analyst key or your own).
 
 ```bash
-cp .env.example .env        # preencha COINGECKO_API_KEY (o .env nunca vai para o git)
+cp .env.example .env        # fill in COINGECKO_API_KEY (.env never goes to git)
 chmod 600 .env
-make init-config            # cria config/policy.yaml, assets.json e agents.yaml a partir dos modelos
-go run ./cmd/cbctl token new   # gera um token para o agente e a linha token_sha256
-# cole o token_sha256 em config/agents.yaml (so o hash fica no arquivo) e ajuste config/policy.yaml
-make run                    # sobe em 127.0.0.1:8080
+make init-config            # creates config/policy.yaml, assets.json and agents.yaml from the templates
+go run ./cmd/cbctl token new   # generates an agent token and its token_sha256 line
+# paste token_sha256 into config/agents.yaml (only the hash is stored) and adjust config/policy.yaml
+make run                    # listens on 127.0.0.1:8080
 ```
 
 ```bash
 curl -s -X POST http://127.0.0.1:8080/v1/requests \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
-  -d '{"request_id":"req-00000001","asset":"SOL","amount":"500000000","destination":"<chave publica permitida na politica>"}'
+  -d '{"request_id":"req-00000001","asset":"SOL","amount":"500000000","destination":"<a public key allowed by the policy>"}'
 ```
 
-Ancorar e verificar (precisa de SOL de devnet na carteira do gateway; veja `.env.example`):
+Anchor and verify (needs devnet SOL in the gateway wallet; see `.env.example`):
 
 ```bash
 set -a; . ./.env; set +a
-go run ./cmd/cbctl anchor               # ancora as decisoes que faltam (ou CB_ANCHOR=1 no gateway)
-go run ./cmd/cbctl verify <id>          # confere hash, preco bruto, valor e o Memo na rede
+go run ./cmd/cbctl anchor               # anchors the pending decisions (or CB_ANCHOR=1 on the gateway)
+go run ./cmd/cbctl verify <id>          # checks hash, raw price, value and the on-chain Memo
 go run ./cmd/cbctl verify <id> --offline
 ```
 
-Contrato da API, schema e codigos: `docs/GATEWAY.md`. Ancora e verify: `docs/ANCORA_VERIFY.md`. Auditoria: `docs/AUDITORIA.md`. Politica e regras: `docs/POLITICA.md`. Como a Coingecko e usada e o que foi medido: `docs/COINGECKO.md`.
+API contract, schema and codes: `docs/GATEWAY.md`. Anchor and verify: `docs/ANCHOR_VERIFY.md`. Audit: `docs/AUDIT.md`. Policy and rules: `docs/POLICY.md`. How Coingecko is used and what was measured: `docs/COINGECKO.md`.
 
-## Testes
+## Tests
 
 ```bash
-make check              # gofmt, go vet, testes com -race e varredura de segredos
-make test-integration   # chamadas reais a Coingecko (usa a chave do .env, sem imprimi-la)
+make check              # gofmt, go vet, tests with -race and the secrets scan
+make test-integration   # real Coingecko calls (uses the key from .env, never printed)
 ```
 
-## Seguranca (regras do projeto)
+## Security (project rules)
 
-- Chaves e tokens so no ambiente/`.env` (permissao 600), nunca em codigo, teste, log, erro, URL ou commit. O hook de pre-commit roda `scripts/secrets-scan.sh`.
-- O cadastro de agentes guarda so o hash do token. O agente vem do token, nao do corpo do pedido.
-- Clientes de rede so falam com hosts conhecidos por https, sem seguir redirect. O gateway so escuta em loopback, a menos que `CB_ALLOW_REMOTE=1` (e entao deve ficar atras de um proxy com TLS).
-- Decisoes e chamadas brutas ficam em SQLite somente-insercao; a leitura reverifica os hashes.
-- Dados de teste sao rotulados (REPLAY, FALHA INJETADA); nada e apresentado como ao vivo se nao for.
+- Keys and tokens live only in the environment or `.env` (mode 600), never in code, tests, logs, errors, URLs or commits. The pre-commit hook runs `scripts/secrets-scan.sh`.
+- The agent registry stores only the token hash. The agent identity comes from the token, not from the request body.
+- Network clients talk only to known hosts over https and never follow redirects. The gateway listens on loopback only, unless `CB_ALLOW_REMOTE=1` (and then it must sit behind a TLS proxy).
+- Decisions and raw calls live in an insert-only SQLite database; reads re-verify the hashes.
+- Test data is labeled (REPLAY, INJECTED FAILURE); nothing is presented as live unless it is.
 
-## Fluxo de trabalho
+## Workflow
 
-Gitflow: `main` (entregas, com tag), `develop` (integracao), `feature/<tarefa>`, `release/*`, `hotfix/*`. Decisoes de projeto e regras permanentes: `docs/DECISOES.md`.
+Gitflow: `main` (releases, tagged), `develop` (integration), `feature/<task>`, `release/*`, `hotfix/*`. Project decisions and standing rules: `docs/DECISIONS.md`.

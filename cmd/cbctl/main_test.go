@@ -20,7 +20,7 @@ import (
 	"circuitbreaker/internal/store"
 )
 
-const segredoURL = "https://rpc.exemplo.invalid/v2/SEGREDO-DO-PROVEDOR-123"
+const secretURL = "https://rpc.example.invalid/v2/PROVIDER-SECRET-123"
 
 type env struct {
 	t     *testing.T
@@ -55,7 +55,7 @@ func newEnv(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	st.Close()
-	e.vars = map[string]string{"CB_DB": e.db, "SOLANA_RPC_URL": segredoURL, "GATEWAY_KEYPAIR_PATH": e.kpath,
+	e.vars = map[string]string{"CB_DB": e.db, "SOLANA_RPC_URL": secretURL, "GATEWAY_KEYPAIR_PATH": e.kpath,
 		"CB_ANCHOR_PUBKEY": e.key.PublicKey().String()}
 	old := newChain
 	newChain = func(string) (anchor.Chain, error) { return e.chain, nil }
@@ -63,45 +63,45 @@ func newEnv(t *testing.T) *env {
 	return e
 }
 
-// hex devolve os bytes da chave privada em hexadecimal, para procurar vazamento.
+// hex returns the private key bytes in hexadecimal, to look for a leak.
 func hex(k solana.PrivateKey) string { return fmt.Sprintf("%x", []byte(k)) }
 
 func (e *env) run(args ...string) (int, string) {
 	var out, errw bytes.Buffer
 	code := run(context.Background(), args, func(k string) string { return e.vars[k] }, &out, &errw)
 	all := out.String() + errw.String()
-	if strings.Contains(all, segredoURL) || strings.Contains(all, "SEGREDO-DO-PROVEDOR") || strings.Contains(all, hex(e.key)) || strings.Contains(all, e.key.String()) {
-		e.t.Fatalf("saida vazou URL do RPC ou a chave privada:\n%s", all)
+	if strings.Contains(all, secretURL) || strings.Contains(all, "PROVIDER-SECRET") || strings.Contains(all, hex(e.key)) || strings.Contains(all, e.key.String()) {
+		e.t.Fatalf("output leaked the RPC URL or the private key:\n%s", all)
 	}
 	return code, all
 }
 
-func TestAncoraEVerificaPontaAPonta(t *testing.T) {
+func TestAnchorsAndVerifiesEndToEnd(t *testing.T) {
 	e := newEnv(t)
-	if code, out := e.run("anchor"); code != 0 || !strings.Contains(out, "ancoras gravadas: 1") {
+	if code, out := e.run("anchor"); code != 0 || !strings.Contains(out, "anchors stored: 1") {
 		t.Fatalf("anchor: %d\n%s", code, out)
 	}
-	// Idempotente: a segunda execucao nao ancora de novo.
-	if code, out := e.run("anchor"); code != 0 || !strings.Contains(out, "ancoras gravadas: 0") || e.chain.Sent != 1 {
+	// Idempotent: the second run does not anchor again.
+	if code, out := e.run("anchor"); code != 0 || !strings.Contains(out, "anchors stored: 0") || e.chain.Sent != 1 {
 		t.Fatalf("anchor 2: %d sent=%d\n%s", code, e.chain.Sent, out)
 	}
-	if code, out := e.run("verify", "pol_abc"); code != 0 || !strings.Contains(out, "veredito: VERIFIED") {
+	if code, out := e.run("verify", "pol_abc"); code != 0 || !strings.Contains(out, "verdict: VERIFIED") {
 		t.Fatalf("verify online: %d\n%s", code, out)
 	}
 	code, out := e.run("verify", "pol_abc", "--offline")
-	if code != 0 || !strings.Contains(out, "VERIFIED_OFFLINE") || !strings.Contains(out, "aviso") {
+	if code != 0 || !strings.Contains(out, "VERIFIED_OFFLINE") || !strings.Contains(out, "warning") {
 		t.Fatalf("verify offline: %d\n%s", code, out)
 	}
 }
 
-func TestVerifySemAncoraEIncompleto(t *testing.T) {
+func TestVerifyWithoutAnchorIsIncomplete(t *testing.T) {
 	e := newEnv(t)
 	if code, out := e.run("verify", "pol_abc"); code != 2 || !strings.Contains(out, "INCOMPLETE") {
 		t.Fatalf("%d\n%s", code, out)
 	}
 }
 
-func TestVerifyDetectaAdulteracao(t *testing.T) {
+func TestVerifyDetectsTampering(t *testing.T) {
 	e := newEnv(t)
 	e.run("anchor")
 	db, err := sql.Open("sqlite", "file:"+e.db)
@@ -122,69 +122,69 @@ func TestVerifyDetectaAdulteracao(t *testing.T) {
 	}
 }
 
-func TestVerifyExigeAChavePublicaEsperada(t *testing.T) {
+func TestVerifyRequiresTheExpectedPublicKey(t *testing.T) {
 	e := newEnv(t)
 	delete(e.vars, "CB_ANCHOR_PUBKEY")
 	if code, _ := e.run("verify", "pol_abc", "--offline"); code != 2 {
-		t.Fatalf("sem CB_ANCHOR_PUBKEY deveria recusar, codigo %d", code)
+		t.Fatalf("without CB_ANCHOR_PUBKEY it should refuse, code %d", code)
 	}
-	e.vars["CB_ANCHOR_PUBKEY"] = "isso-nao-e-base58-valido-!!"
+	e.vars["CB_ANCHOR_PUBKEY"] = "this-is-not-valid-base58-!!"
 	if code, _ := e.run("verify", "pol_abc", "--offline"); code != 2 {
-		t.Fatalf("chave invalida deveria recusar, codigo %d", code)
+		t.Fatalf("an invalid key should refuse, code %d", code)
 	}
 }
 
-func TestVerifyOnlineExigeRPC(t *testing.T) {
+func TestVerifyOnlineRequiresRPC(t *testing.T) {
 	e := newEnv(t)
 	delete(e.vars, "SOLANA_RPC_URL")
 	if code, _ := e.run("verify", "pol_abc"); code != 2 {
-		t.Fatalf("codigo %d", code)
+		t.Fatalf("code %d", code)
 	}
 }
 
-func TestAnchorRecusaKeypairComPermissaoAberta(t *testing.T) {
+func TestAnchorRefusesKeypairWithOpenPermission(t *testing.T) {
 	e := newEnv(t)
 	if err := os.Chmod(e.kpath, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if code, _ := e.run("anchor"); code != 1 || e.chain.Sent != 0 {
-		t.Fatalf("codigo %d sent=%d", code, e.chain.Sent)
+		t.Fatalf("code %d sent=%d", code, e.chain.Sent)
 	}
 }
 
-func TestAnchorRecusaKeypairQueNaoECorrespondeAChavePublica(t *testing.T) {
+func TestAnchorRefusesKeypairThatDoesNotMatchThePublicKey(t *testing.T) {
 	e := newEnv(t)
 	other, _ := solana.NewRandomPrivateKey()
 	e.vars["CB_ANCHOR_PUBKEY"] = other.PublicKey().String()
 	if code, _ := e.run("anchor"); code != 1 || e.chain.Sent != 0 {
-		t.Fatalf("codigo %d sent=%d", code, e.chain.Sent)
+		t.Fatalf("code %d sent=%d", code, e.chain.Sent)
 	}
 }
 
-func TestNaoCriaBancoQueNaoExiste(t *testing.T) {
+func TestDoesNotCreateADatabaseThatDoesNotExist(t *testing.T) {
 	e := newEnv(t)
-	e.vars["CB_DB"] = filepath.Join(e.dir, "nao-existe.db")
+	e.vars["CB_DB"] = filepath.Join(e.dir, "does-not-exist.db")
 	if code, _ := e.run("verify", "pol_abc", "--offline"); code != 2 {
-		t.Fatalf("codigo %d", code)
+		t.Fatalf("code %d", code)
 	}
 	if code, _ := e.run("anchor"); code != 1 {
-		t.Fatalf("codigo %d", code)
+		t.Fatalf("code %d", code)
 	}
 	if _, err := os.Stat(e.vars["CB_DB"]); err == nil {
-		t.Fatal("o banco foi criado por engano")
+		t.Fatal("the database was created by mistake")
 	}
 }
 
-func TestUso(t *testing.T) {
+func TestUsage(t *testing.T) {
 	e := newEnv(t)
-	for _, a := range [][]string{{}, {"nada"}, {"verify"}, {"verify", "a", "b"}, {"verify", "--x"}, {"anchor", "x"}, {"token"}} {
+	for _, a := range [][]string{{}, {"nothing"}, {"verify"}, {"verify", "a", "b"}, {"verify", "--x"}, {"anchor", "x"}, {"token"}} {
 		if code, _ := e.run(a...); code != 2 {
-			t.Errorf("%v: codigo %d", a, code)
+			t.Errorf("%v: code %d", a, code)
 		}
 	}
 }
 
-func TestTokenNovo(t *testing.T) {
+func TestNewToken(t *testing.T) {
 	e := newEnv(t)
 	code, out := e.run("token", "new")
 	if code != 0 || !strings.Contains(out, "token_sha256:") {
