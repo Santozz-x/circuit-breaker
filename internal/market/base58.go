@@ -7,9 +7,9 @@ import (
 
 const b58Alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
 
-var errBase58 = errors.New("market: base58 invalido")
+var errBase58 = errors.New("market: invalid base58")
 
-// decodeBase58 decodifica uma string base58 (alfabeto do Bitcoin/Solana).
+// decodeBase58 decodes a base58 string (Bitcoin/Solana alphabet).
 func decodeBase58(s string) ([]byte, error) {
 	if s == "" {
 		return nil, errBase58
@@ -38,11 +38,11 @@ func decodeBase58(s string) ([]byte, error) {
 	return append(make([]byte, zeros), raw...), nil
 }
 
-// validPubkey diz se s e uma chave publica Solana (base58 de 32 bytes).
+// validPubkey says whether s is a Solana public key (32-byte base58).
 func validPubkey(s string) bool {
 	b, err := decodeBase58(s)
 	return err == nil && len(b) == 32
 }
 
-// ValidPubkey diz se s e uma chave publica Solana (base58 de 32 bytes).
+// ValidPubkey says whether s is a Solana public key (32-byte base58).
 func ValidPubkey(s string) bool { return validPubkey(s) }

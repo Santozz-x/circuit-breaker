@@ -1,9 +1,9 @@
-// Package store persiste evidencias e chamadas brutas da Coingecko em SQLite.
+// Package store persists evidence and raw Coingecko calls in SQLite.
 //
-// As duas tabelas sao somente-insercao: gatilhos do proprio banco recusam
-// UPDATE e DELETE. Isso nao substitui a ancora na Solana (quem tem acesso ao
-// arquivo pode apagar o banco inteiro), mas impede que o proprio codigo, por
-// engano, reescreva o passado.
+// Both tables are insert-only: triggers in the database itself refuse UPDATE
+// and DELETE. This does not replace the Solana anchor (whoever has access to
+// the file can delete the whole database), but it stops our own code from
+// rewriting the past by mistake.
 package store
 
 import (
@@ -22,11 +22,11 @@ import (
 	"circuitbreaker/internal/evidence"
 )
 
-// ErrDuplicate: ja existe registro com esse id.
-var ErrDuplicate = errors.New("store: id ja existe")
+// ErrDuplicate: a record with this id already exists.
+var ErrDuplicate = errors.New("store: id already exists")
 
-// ErrNotFound: nao ha registro com esse id.
-var ErrNotFound = errors.New("store: nao encontrado")
+// ErrNotFound: there is no record with this id.
+var ErrNotFound = errors.New("store: not found")
 
 const schema = `
 CREATE TABLE IF NOT EXISTS evidence (
@@ -51,41 +51,41 @@ CREATE TABLE IF NOT EXISTS api_calls (
 	duration_ms INTEGER NOT NULL
 );
 CREATE TRIGGER IF NOT EXISTS evidence_no_update BEFORE UPDATE ON evidence
-BEGIN SELECT RAISE(ABORT, 'evidence e imutavel: UPDATE proibido'); END;
+BEGIN SELECT RAISE(ABORT, 'evidence is immutable: UPDATE forbidden'); END;
 CREATE TRIGGER IF NOT EXISTS evidence_no_delete BEFORE DELETE ON evidence
-BEGIN SELECT RAISE(ABORT, 'evidence e imutavel: DELETE proibido'); END;
+BEGIN SELECT RAISE(ABORT, 'evidence is immutable: DELETE forbidden'); END;
 CREATE TRIGGER IF NOT EXISTS api_calls_no_update BEFORE UPDATE ON api_calls
-BEGIN SELECT RAISE(ABORT, 'api_calls e imutavel: UPDATE proibido'); END;
+BEGIN SELECT RAISE(ABORT, 'api_calls is immutable: UPDATE forbidden'); END;
 CREATE TRIGGER IF NOT EXISTS api_calls_no_delete BEFORE DELETE ON api_calls
-BEGIN SELECT RAISE(ABORT, 'api_calls e imutavel: DELETE proibido'); END;
+BEGIN SELECT RAISE(ABORT, 'api_calls is immutable: DELETE forbidden'); END;
 `
 
-// Store e o acesso ao banco. Implementa coingecko.Recorder.
+// Store is the access to the database. It implements coingecko.Recorder.
 type Store struct {
 	db *sql.DB
 }
 
 var _ coingecko.Recorder = (*Store)(nil)
 
-// Open abre (ou cria) o banco em path. Use ":memory:" nos testes.
+// Open opens (or creates) the database at path. Use ":memory:" in tests.
 func Open(path string) (*Store, error) {
 	dsn := path
 	if path != ":memory:" {
-		// ? # % quebrariam a URI "file:" e deixariam o caminho injetar parametros.
+		// ? # % would break the "file:" URI and let the path inject parameters.
 		if path == "" || strings.ContainsAny(path, "?#%") {
-			return nil, errors.New("store: caminho do banco vazio ou com ? # %")
+			return nil, errors.New("store: database path is empty or contains ? # %")
 		}
-		// O arquivo nasce 0600: o SQLite copia o modo do arquivo principal para
-		// o -wal e o -shm, que guardam as ultimas decisoes e respostas brutas.
+		// The file is created 0600: SQLite copies the mode of the main file to
+		// -wal and -shm, which hold the latest decisions and raw responses.
 		f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
 		if err != nil {
-			return nil, fmt.Errorf("store: criar o arquivo do banco: %w", err)
+			return nil, fmt.Errorf("store: creating the database file: %w", err)
 		}
 		f.Close()
 		for _, p := range []string{path, path + "-wal", path + "-shm"} {
 			if _, err := os.Stat(p); err == nil {
 				if err := os.Chmod(p, 0o600); err != nil {
-					return nil, fmt.Errorf("store: permissao de %s: %w", filepath.Base(p), err)
+					return nil, fmt.Errorf("store: permission of %s: %w", filepath.Base(p), err)
 				}
 			}
 		}
@@ -95,23 +95,23 @@ func Open(path string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Uma conexao: ":memory:" e por conexao, e a escrita aqui e serial mesmo.
+	// One connection: ":memory:" is per connection, and writes here are serial anyway.
 	db.SetMaxOpenConns(1)
 	if _, err := db.Exec(schema); err != nil {
 		db.Close()
-		return nil, fmt.Errorf("store: criar schema: %w", err)
+		return nil, fmt.Errorf("store: creating schema: %w", err)
 	}
 	return &Store{db: db}, nil
 }
 
-// Close fecha o banco.
+// Close closes the database.
 func (s *Store) Close() error { return s.db.Close() }
 
-// AppendEvidence grava um registro depois de reverificar o hash. O que vai
-// para o banco sao os bytes canonicos.
+// AppendEvidence stores a record after re-verifying its hash. What goes into
+// the database are the canonical bytes.
 func (s *Store) AppendEvidence(ctx context.Context, r *evidence.Record) error {
 	if err := r.Verify(); err != nil {
-		return fmt.Errorf("store: registro %s recusado: %w", r.ID, err)
+		return fmt.Errorf("store: record %s refused: %w", r.ID, err)
 	}
 	data, err := r.MarshalCanonical()
 	if err != nil {
@@ -126,8 +126,8 @@ func (s *Store) AppendEvidence(ctx context.Context, r *evidence.Record) error {
 	return nil
 }
 
-// GetEvidence le um registro e o reverifica: se o arquivo do banco foi
-// adulterado por fora, o erro aparece aqui.
+// GetEvidence reads a record and re-verifies it: if the database file was
+// tampered with from outside, the error shows up here.
 func (s *Store) GetEvidence(ctx context.Context, id string) (*evidence.Record, error) {
 	var data []byte
 	err := s.db.QueryRowContext(ctx, `SELECT record FROM evidence WHERE id = ?`, id).Scan(&data)
@@ -140,7 +140,7 @@ func (s *Store) GetEvidence(ctx context.Context, id string) (*evidence.Record, e
 	return evidence.ParseAndVerify(data)
 }
 
-// ListEvidence devolve os registros na ordem de insercao, ja verificados.
+// ListEvidence returns the records in insertion order, already verified.
 func (s *Store) ListEvidence(ctx context.Context) ([]*evidence.Record, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT record FROM evidence ORDER BY seq`)
 	if err != nil {
@@ -162,7 +162,7 @@ func (s *Store) ListEvidence(ctx context.Context) ([]*evidence.Record, error) {
 	return out, rows.Err()
 }
 
-// RecordCall grava uma chamada bruta da Coingecko (coingecko.Recorder).
+// RecordCall stores a raw Coingecko call (coingecko.Recorder).
 func (s *Store) RecordCall(ctx context.Context, c coingecko.CallRecord) error {
 	params, err := evidence.Canonical(paramsAsAny(c.Params))
 	if err != nil {
@@ -179,7 +179,7 @@ func (s *Store) RecordCall(ctx context.Context, c coingecko.CallRecord) error {
 	return nil
 }
 
-// GetCall le uma chamada bruta e confere o hash do corpo.
+// GetCall reads a raw call and checks the body hash.
 func (s *Store) GetCall(ctx context.Context, id string) (*coingecko.CallRecord, error) {
 	var (
 		c       coingecko.CallRecord
@@ -202,7 +202,7 @@ func (s *Store) GetCall(ctx context.Context, id string) (*coingecko.CallRecord, 
 		return nil, err
 	}
 	if err := c.VerifyBody(); err != nil {
-		return nil, fmt.Errorf("store: chamada %s: %w", id, err)
+		return nil, fmt.Errorf("store: call %s: %w", id, err)
 	}
 	return &c, nil
 }
@@ -214,8 +214,8 @@ func mapErr(err error, id string) error {
 	return err
 }
 
-// LastEvidenceOfType devolve o registro mais recente de um tipo, ja
-// verificado, ou ErrNotFound.
+// LastEvidenceOfType returns the most recent record of a type, already
+// verified, or ErrNotFound.
 func (s *Store) LastEvidenceOfType(ctx context.Context, typ string) (*evidence.Record, error) {
 	var data []byte
 	err := s.db.QueryRowContext(ctx, `SELECT record FROM evidence WHERE type = ? ORDER BY seq DESC LIMIT 1`, typ).Scan(&data)
@@ -228,9 +228,9 @@ func (s *Store) LastEvidenceOfType(ctx context.Context, typ string) (*evidence.R
 	return evidence.ParseAndVerify(data)
 }
 
-// ListEvidenceByTypeSince devolve, em ordem de insercao, os registros de um
-// tipo com created_at >= since, ja verificados. created_at tem formato fixo,
-// entao a comparacao de texto e a comparacao de tempo.
+// ListEvidenceByTypeSince returns, in insertion order, the records of a type
+// with created_at >= since, already verified. created_at has a fixed format,
+// so the text comparison is the time comparison.
 func (s *Store) ListEvidenceByTypeSince(ctx context.Context, typ string, since time.Time) ([]*evidence.Record, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT record FROM evidence WHERE type = ? AND created_at >= ? ORDER BY seq`,
@@ -254,9 +254,10 @@ func (s *Store) ListEvidenceByTypeSince(ctx context.Context, typ string, since t
 	return out, rows.Err()
 }
 
-// GetEvidenceBytes devolve os bytes gravados do registro, SEM verificar nada.
-// E para o `verify`, que precisa distinguir "nao existe" de "existe e foi
-// adulterado"; quem so quer o registro confiavel usa GetEvidence.
+// GetEvidenceBytes returns the stored bytes of the record, verifying NOTHING.
+// It is meant for `verify`, which needs to tell "does not exist" apart from
+// "exists and was tampered with"; whoever only wants the trusted record uses
+// GetEvidence.
 func (s *Store) GetEvidenceBytes(ctx context.Context, id string) ([]byte, error) {
 	var data []byte
 	err := s.db.QueryRowContext(ctx, `SELECT record FROM evidence WHERE id = ?`, id).Scan(&data)

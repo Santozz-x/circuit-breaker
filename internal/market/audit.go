@@ -7,33 +7,34 @@ import (
 	"math/big"
 )
 
-// Audit e a conferencia do preco principal por uma segunda fonte (T6.1). Ele
-// so mede: quem decide o que fazer com a divergencia e a politica, que pode
-// apenas apertar o veredito.
+// Audit is the check of the primary price against a second source (T6.1). It
+// only measures: the policy decides what to do with the divergence, and it can
+// only tighten the verdict.
 //
-// Ausencia de resultado nao existe: ou ha divergencia medida, ou ha Err.
+// There is no such thing as "no result": either a divergence was measured or
+// there is an Err.
 type Audit struct {
-	Second        *Quote   // preco da segunda fonte; nil quando a consulta falhou
-	DivergenceBps *big.Rat // |principal - segundo| / principal, em pontos-base; nil quando Err != nil
+	Second        *Quote   // price from the second source; nil when the query failed
+	DivergenceBps *big.Rat // |primary - second| / primary, in basis points; nil when Err != nil
 	Err           error
 }
 
-// ErrAudit marca falha da conferencia (a segunda fonte nao respondeu, nao cobre
-// o ativo ou devolveu algo inutilizavel).
-var ErrAudit = errors.New("market: auditoria do preco indisponivel")
+// ErrAudit marks a failed check (the second source did not answer, does not
+// cover the asset or returned something unusable).
+var ErrAudit = errors.New("market: price audit unavailable")
 
-// AuditPrice consulta a segunda fonte (preco onchain do mesmo mint) e mede a
-// divergencia contra o preco principal. A fonte principal e o /simple; se o
-// principal ja for o onchain, nao ha segunda fonte independente e o resultado e
-// erro.
+// AuditPrice queries the second source (onchain price of the same mint) and
+// measures the divergence against the primary price. The primary source is
+// /simple; if the primary is already the onchain one, there is no independent
+// second source and the result is an error.
 func AuditPrice(ctx context.Context, g Getter, a Asset, primary *Quote) *Audit {
 	au := &Audit{}
 	if primary == nil {
-		au.Err = fmt.Errorf("%w: sem preco principal", ErrAudit)
+		au.Err = fmt.Errorf("%w: no primary price", ErrAudit)
 		return au
 	}
 	if primary.Source != SourceSimple {
-		au.Err = fmt.Errorf("%w: o preco principal deve vir do /simple", ErrAudit)
+		au.Err = fmt.Errorf("%w: the primary price must come from /simple", ErrAudit)
 		return au
 	}
 	second, err := OnchainPrice(ctx, g, a)
@@ -52,22 +53,22 @@ func AuditPrice(ctx context.Context, g Getter, a Asset, primary *Quote) *Audit {
 	return au
 }
 
-// DivergenceBps devolve |primary - second| / primary em pontos-base (1 bp =
-// 0,01%), em fracao exata. O preco principal e a base; zero nao tem base.
+// DivergenceBps returns |primary - second| / primary in basis points (1 bp =
+// 0.01%), as an exact fraction. The primary price is the base; zero has no base.
 func DivergenceBps(primary, second string) (*big.Rat, error) {
 	p, ok := new(big.Rat).SetString(primary)
 	if !ok {
-		return nil, errors.New("preco principal ilegivel")
+		return nil, errors.New("primary price unreadable")
 	}
 	s, ok := new(big.Rat).SetString(second)
 	if !ok {
-		return nil, errors.New("segundo preco ilegivel")
+		return nil, errors.New("second price unreadable")
 	}
 	if p.Sign() <= 0 {
-		return nil, errors.New("preco principal nao positivo")
+		return nil, errors.New("primary price not positive")
 	}
 	if s.Sign() <= 0 {
-		return nil, errors.New("segundo preco nao positivo")
+		return nil, errors.New("second price not positive")
 	}
 	d := new(big.Rat).Sub(p, s)
 	d.Abs(d)
@@ -75,9 +76,10 @@ func DivergenceBps(primary, second string) (*big.Rat, error) {
 	return d.Mul(d, big.NewRat(10000, 1)), nil
 }
 
-// FormatBps escreve a divergencia com 2 casas, truncando. Este texto e so para
-// leitura e para a evidencia: a comparacao com a tolerancia usa a fracao exata,
-// entao um valor que aparece como 50.00 pode ter sido recusado por 50.004.
+// FormatBps writes the divergence with 2 decimal places, truncating. This text
+// is only for reading and for the evidence: the comparison with the tolerance
+// uses the exact fraction, so a value that shows up as 50.00 may have been
+// refused for being 50.004.
 func FormatBps(r *big.Rat) string {
 	if r == nil {
 		return ""

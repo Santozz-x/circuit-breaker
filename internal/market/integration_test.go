@@ -13,11 +13,11 @@ import (
 	"circuitbreaker/internal/coingecko"
 )
 
-// Chamadas reais a Coingecko (4 requisicoes). Roda com `make test-integration`.
-func TestMercadoReal(t *testing.T) {
+// Real Coingecko calls (4 requests). Run with `make test-integration`.
+func TestRealMarket(t *testing.T) {
 	key := os.Getenv("COINGECKO_API_KEY")
 	if key == "" {
-		t.Skip("COINGECKO_API_KEY nao definida")
+		t.Skip("COINGECKO_API_KEY not set")
 	}
 	c, err := coingecko.New(coingecko.Config{BaseURL: os.Getenv("COINGECKO_BASE_URL"), APIKey: key})
 	if err != nil {
@@ -44,26 +44,26 @@ func TestMercadoReal(t *testing.T) {
 		t.Fatalf("onchain: %v", err)
 	}
 	if v := (Freshness{MaxAge: 10 * time.Minute, MaxFutureSkew: 30 * time.Second}).Check(qs, time.Now()); v != nil {
-		t.Errorf("preco /simple deveria estar fresco: %v", v)
+		t.Errorf("the /simple price should be fresh: %v", v)
 	}
 	if qo.SourceTime != nil {
-		t.Errorf("onchain passou a informar instante; revisar T1.5: %v", qo.SourceTime)
+		t.Errorf("onchain started reporting a timestamp; revisit T1.5: %v", qo.SourceTime)
 	}
 	ps, _ := new(big.Rat).SetString(qs.PriceUSD)
 	po, _ := new(big.Rat).SetString(qo.PriceUSD)
 	diff := new(big.Rat).Sub(ps, po)
 	diff.Abs(diff).Quo(diff, ps)
 	pct, _ := diff.Float64()
-	t.Logf("SOL simple=%s onchain=%s divergencia=%.2f%% idade(simple)=%s",
+	t.Logf("SOL simple=%s onchain=%s divergence=%.2f%% age(simple)=%s",
 		qs.PriceUSD, qo.PriceUSD, pct*100, time.Since(*qs.SourceTime).Round(time.Second))
 
-	// Mint inexistente real: a API responde 200 vazio e o sistema deve virar NO_COVERAGE.
+	// A real nonexistent mint: the API answers 200 empty and the system must become NO_COVERAGE.
 	fake := Asset{Symbol: "FAKE", MainnetMint: "Gh9ZwEmdLJ8DscKNTkTqPbNwLNNBjuSzaG9Vp2KGtKJr", Decimals: 6}
 	if _, err := SimplePrice(ctx, c, fake); !errors.Is(err, ErrNoCoverage) {
-		t.Errorf("simple com mint inexistente: %v", err)
+		t.Errorf("simple with nonexistent mint: %v", err)
 	}
 	if _, err := OnchainPrice(ctx, c, fake); !errors.Is(err, ErrNoCoverage) {
-		t.Errorf("onchain com mint inexistente: %v", err)
+		t.Errorf("onchain with nonexistent mint: %v", err)
 	}
-	t.Logf("chamadas HTTP gastas: %d", c.Calls())
+	t.Logf("HTTP calls spent: %d", c.Calls())
 }
