@@ -22,3 +22,13 @@ data:
 
 authorization:
   validity_seconds: 120
+
+# Auditoria por segunda fonte (T6.1). Opcional: sem este bloco a politica nao
+# exige segunda conferencia. Com ele, o gateway compara o preco do /simple com o
+# preco onchain do mesmo mint: acima da tolerancia (em pontos-base, 100 = 1%)
+# bloqueia por PRICE_DIVERGENCE; segunda fonte fora do ar bloqueia por
+# AUDIT_UNAVAILABLE. Medido em SOL (docs/COINGECKO.md): 20 a 28 bps em 15 amostras
+# de 2026-12-09 e 86 a 105 bps em 2026-12-08. 150 passa o que medimos e pega
+# uma cotacao adulterada ou travada. Revise com dado novo.
+audit:
+  max_divergence_bps: 150

@@ -12,9 +12,13 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
+	solana "github.com/solana-foundation/solana-go/v2"
+
+	"circuitbreaker/internal/anchor"
 	"circuitbreaker/internal/coingecko"
 	"circuitbreaker/internal/gateway"
 	"circuitbreaker/internal/market"
@@ -44,7 +48,19 @@ type Config struct {
 	BaseURL     string
 	APIKey      Secret
 	AllowRemote bool
+	// RatePerMinute e o limite de pedidos por agente (CB_RATE_PER_MINUTE; 0 = padrao).
+	RatePerMinute int
+
+	// Ancoragem (CB_ANCHOR=1): o gateway ancora decisoes na devnet em segundo plano.
+	Anchor       bool
+	RPCURL       Secret // pode carregar chave do provedor: nunca impressa
+	KeypairPath  string
+	AnchorPubkey string
+	AnchorEvery  time.Duration
 }
+
+// newChain existe para os testes trocarem a rede.
+var newChain = func(rawURL string) (anchor.Chain, error) { return anchor.NewRPCChain(rawURL) }
 
 // Valores padrao.
 const (
@@ -79,6 +95,33 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 	if c.APIKey == "" {
 		return c, fmt.Errorf("%w: COINGECKO_API_KEY ausente (veja .env.example)", ErrConfig)
 	}
+	if v := strings.TrimSpace(getenv("CB_RATE_PER_MINUTE")); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 6000 {
+			return c, fmt.Errorf("%w: CB_RATE_PER_MINUTE deve ser um inteiro de 1 a 6000", ErrConfig)
+		}
+		c.RatePerMinute = n
+	}
+	switch strings.TrimSpace(getenv("CB_ANCHOR")) {
+	case "", "0":
+	case "1":
+		c.Anchor = true
+		c.RPCURL = Secret(strings.TrimSpace(getenv("SOLANA_RPC_URL")))
+		c.KeypairPath = strings.TrimSpace(getenv("GATEWAY_KEYPAIR_PATH"))
+		c.AnchorPubkey = strings.TrimSpace(getenv("CB_ANCHOR_PUBKEY"))
+		c.AnchorEvery = 10 * time.Second
+		if c.RPCURL == "" || c.KeypairPath == "" || c.AnchorPubkey == "" {
+			return c, fmt.Errorf("%w: CB_ANCHOR=1 exige SOLANA_RPC_URL, GATEWAY_KEYPAIR_PATH e CB_ANCHOR_PUBKEY", ErrConfig)
+		}
+		if _, err := anchor.CheckRPCURL(string(c.RPCURL)); err != nil {
+			return c, fmt.Errorf("%w: SOLANA_RPC_URL recusada (so https; detalhes omitidos)", ErrConfig)
+		}
+		if _, err := solana.PublicKeyFromBase58(c.AnchorPubkey); err != nil {
+			return c, fmt.Errorf("%w: CB_ANCHOR_PUBKEY invalida", ErrConfig)
+		}
+	default:
+		return c, fmt.Errorf("%w: CB_ANCHOR deve ser 0 ou 1", ErrConfig)
+	}
 	if err := checkListen(c.Listen, c.AllowRemote); err != nil {
 		return c, err
 	}
@@ -112,6 +155,9 @@ type App struct {
 	Config  Config
 	// PolicyChanged diz se esta subida gravou um policy_change.
 	PolicyChanged bool
+	// Anchor e o servico de ancoragem (nil quando CB_ANCHOR esta desligado).
+	Anchor *anchor.Service
+	Log    *log.Logger
 }
 
 // Build valida tudo e monta o gateway. Qualquer erro aqui deve impedir a subida.
@@ -164,17 +210,75 @@ func Build(ctx context.Context, cfg Config, logger *log.Logger, now func() time.
 	}
 	h, err := gateway.New(gateway.Config{
 		Agents: agents, Registry: reg, Policy: pol, Ledger: st,
-		Quotes: gateway.CoingeckoQuotes{Client: cg}, Now: now, Log: logger,
+		Quotes: gateway.CoingeckoQuotes{Client: cg}, Audit: gateway.CoingeckoQuotes{Client: cg}, Now: now, Log: logger, RatePerMinute: cfg.RatePerMinute,
 	})
 	if err != nil {
 		return nil, err
 	}
+	a := &App{Handler: h, Store: st, Policy: pol, Config: cfg, PolicyChanged: changed, Log: logger}
+	if cfg.Anchor {
+		if a.Anchor, err = buildAnchor(cfg, st, now); err != nil {
+			return nil, err
+		}
+	}
 	ok = true
-	return &App{Handler: h, Store: st, Policy: pol, Config: cfg, PolicyChanged: changed}, nil
+	return a, nil
+}
+
+// buildAnchor valida o keypair (permissao 600 e chave publica esperada) e monta
+// o servico. Falha na subida, nunca depois: ancorar com a carteira errada
+// gravaria evidencia que o verify depois recusa.
+func buildAnchor(cfg Config, st *store.Store, now func() time.Time) (*anchor.Service, error) {
+	key, err := anchor.LoadKeypair(cfg.KeypairPath)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrConfig, err)
+	}
+	if key.PublicKey().String() != cfg.AnchorPubkey {
+		return nil, fmt.Errorf("%w: o keypair do gateway nao corresponde a CB_ANCHOR_PUBKEY", ErrConfig)
+	}
+	chain, err := newChain(string(cfg.RPCURL))
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrConfig, err)
+	}
+	return &anchor.Service{Chain: chain, Signer: key, Ledger: st, Cluster: "devnet", Now: now}, nil
+}
+
+// anchorLoop ancora o que esta pendente a cada AnchorEvery ate ctx terminar.
+// Erro nunca derruba o gateway: a decisao ja esta gravada e a ancora e
+// reprocessada na proxima volta.
+func (a *App) anchorLoop(ctx context.Context) {
+	every := a.Config.AnchorEvery
+	if every <= 0 {
+		every = 10 * time.Second
+	}
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		n, err := a.Anchor.AnchorPending(ctx)
+		if a.Log != nil {
+			if n > 0 {
+				a.Log.Printf("ancoragem: %d registro(s) ancorados", n)
+			}
+			if err != nil && ctx.Err() == nil {
+				a.Log.Printf("ancoragem: parou no primeiro erro: %v", err)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
 }
 
 // Serve sobe o servidor e o derruba com graciosidade quando ctx termina.
 func (a *App) Serve(ctx context.Context) error {
+	if a.Anchor != nil {
+		done := make(chan struct{})
+		actx, stop := context.WithCancel(ctx)
+		go func() { defer close(done); a.anchorLoop(actx) }()
+		defer func() { stop(); <-done }()
+	}
 	srv := a.Handler.Server(a.Config.Listen)
 	errc := make(chan error, 1)
 	go func() { errc <- srv.ListenAndServe() }()

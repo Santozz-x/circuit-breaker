@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"regexp"
 
@@ -60,11 +61,22 @@ type registryFile struct {
 	Assets        []Asset `json:"assets"`
 }
 
+// maxRegistryBytes limita o arquivo de ativos: configuracao nunca precisa de mais.
+const maxRegistryBytes = 1 << 20
+
 // LoadRegistry le e valida o arquivo de ativos.
 func LoadRegistry(path string) (*Registry, error) {
-	data, err := os.ReadFile(path)
+	f, err := os.Open(path)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrConfig, err)
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, maxRegistryBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrConfig, err)
+	}
+	if len(data) > maxRegistryBytes {
+		return nil, fmt.Errorf("%w: arquivo de ativos acima de %d bytes", ErrConfig, maxRegistryBytes)
 	}
 	return ParseRegistry(data)
 }

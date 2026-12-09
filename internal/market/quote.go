@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"regexp"
 	"time"
 
 	"circuitbreaker/internal/coingecko"
@@ -143,9 +144,17 @@ func decodeUseNumber(data []byte, v any) error {
 	return dec.Decode(v)
 }
 
+// priceRe e a gramatica de numero decimal do JSON, com expoente de ate 2
+// digitos. big.Rat.SetString aceitaria tambem fracao ("1/3"), prefixos de base
+// ("0x10") e expoentes gigantes; preco vindo de fora nunca pode passar disso.
+var priceRe = regexp.MustCompile(`^(0|[1-9][0-9]{0,24})(\.[0-9]{1,60})?([eE][+-]?[0-9]{1,2})?$`)
+
 // validPrice aceita so decimal positivo (inclusive notacao cientifica, que a
 // API usa para precos minusculos) e devolve o literal intacto.
 func validPrice(s string) (string, bool) {
+	if !priceRe.MatchString(s) {
+		return "", false
+	}
 	r, ok := new(big.Rat).SetString(s)
 	if !ok || r.Sign() <= 0 {
 		return "", false

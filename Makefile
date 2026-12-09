@@ -16,6 +16,7 @@ hooks:
 	git config core.hooksPath scripts/hooks
 
 secrets-check:
+	./scripts/secrets-scan-selftest.sh
 	./scripts/secrets-scan.sh --all
 
 check: vet test secrets-check

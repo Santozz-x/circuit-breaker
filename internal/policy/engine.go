@@ -10,6 +10,13 @@ import (
 	"circuitbreaker/internal/market"
 )
 
+// Estados da auditoria por segunda fonte (T6.1), como gravados na evidencia.
+const (
+	AuditOK          = "OK"
+	AuditDivergent   = "DIVERGENT"
+	AuditUnavailable = "UNAVAILABLE"
+)
+
 // Verdict e o resultado da politica. REVIEW entra na T3.6.
 type Verdict string
 
@@ -31,6 +38,8 @@ const (
 	CodeLimitPerOperation   = "LIMIT_PER_OPERATION_EXCEEDED"
 	CodeLimitDaily          = "LIMIT_DAILY_EXCEEDED"
 	CodeSpendUnknown        = "SPEND_UNKNOWN"
+	CodeAuditUnavailable    = "AUDIT_UNAVAILABLE"
+	CodePriceDivergence     = "PRICE_DIVERGENCE"
 	// NO_COVERAGE, STALE_DATA, MISSING_TIMESTAMP e FUTURE_TIMESTAMP vem do
 	// pacote market.
 )
@@ -64,7 +73,10 @@ type Inputs struct {
 	QuoteErr      error
 	DailySpentUSD *big.Rat // ja gasto/aprovado na janela diaria
 	SpentErr      error
-	Now           time.Time
+	// Audit e a conferencia por segunda fonte; so conta se a politica a exige.
+	// Nil com a auditoria exigida e falha, nunca "sem restricao".
+	Audit *market.Audit
+	Now   time.Time
 }
 
 // Decision e o resultado completo, com o que e preciso para gravar evidencia.
@@ -79,6 +91,12 @@ type Decision struct {
 	PolicyName    string
 	PolicyVersion int
 	PolicyHash    string
+
+	// Auditoria (T6.1): vazio quando a politica nao a exige ou o preco
+	// principal nao pode ser usado.
+	AuditStatus        string
+	AuditToleranceBps  int64
+	AuditDivergenceBps *big.Rat // recalculado aqui, nunca copiado do chamador
 }
 
 // Evaluate aplica a politica. Falha fechada: o veredito so e APPROVE se todas
@@ -153,6 +171,11 @@ func (p *Policy) evaluate(d *Decision) {
 		}
 	}
 
+	// 2b. Segunda fonte: so apertar. Divergencia ou indisponibilidade bloqueiam.
+	if usable && p.auditTol != nil {
+		p.evaluateAudit(d, add)
+	}
+
 	// 3. Valor e limites, sobre o preco que temos.
 	if usable && in.Intent.Amount > 0 && in.Intent.Amount <= maxSafeAmount {
 		value, err := market.USDValue(in.Intent.Amount, in.Asset.Decimals, in.Quote.PriceUSD)
@@ -180,6 +203,48 @@ func (p *Policy) evaluate(d *Decision) {
 	} else if in.SpentErr != nil || in.DailySpentUSD == nil {
 		add(CodeSpendUnknown, "gasto do dia desconhecido")
 	}
+}
+
+// evaluateAudit confere o preco principal contra a segunda fonte. A divergencia
+// e recalculada dos dois precos: o numero que o chamador trouxe nao entra na conta.
+func (p *Policy) evaluateAudit(d *Decision, add func(code, format string, a ...any)) {
+	in := d.Inputs
+	d.AuditToleranceBps = int64(p.Audit.MaxDivergenceBps)
+	unavailable := func(format string, a ...any) {
+		d.AuditStatus = AuditUnavailable
+		add(CodeAuditUnavailable, format, a...)
+	}
+	au := in.Audit
+	switch {
+	case au == nil:
+		unavailable("auditoria por segunda fonte nao executada")
+		return
+	case au.Err != nil:
+		unavailable("segunda fonte indisponivel: %v", au.Err)
+		return
+	case au.Second == nil:
+		unavailable("segunda fonte sem preco")
+		return
+	case au.Second.MainnetMint != in.Asset.MainnetMint:
+		unavailable("segunda fonte e de outro mint (%s)", au.Second.MainnetMint)
+		return
+	case au.Second.Source == in.Quote.Source:
+		unavailable("segunda fonte nao e independente da principal (%s)", au.Second.Source)
+		return
+	}
+	div, err := market.DivergenceBps(in.Quote.PriceUSD, au.Second.PriceUSD)
+	if err != nil {
+		unavailable("nao foi possivel medir a divergencia: %v", err)
+		return
+	}
+	d.AuditDivergenceBps = div
+	if div.Cmp(p.auditTol) > 0 {
+		d.AuditStatus = AuditDivergent
+		add(CodePriceDivergence, "divergencia %s bps entre %s (%s) e %s (%s), tolerancia %d bps",
+			market.FormatBps(div), in.Quote.Source, in.Quote.PriceUSD, au.Second.Source, au.Second.PriceUSD, p.Audit.MaxDivergenceBps)
+		return
+	}
+	d.AuditStatus = AuditOK
 }
 
 // Authorized diz se a decisao ainda vale para executar em `now`. O executor

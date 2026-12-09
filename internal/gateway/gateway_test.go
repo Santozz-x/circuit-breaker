@@ -119,7 +119,10 @@ const assetsJSON = `{"schema_version":1,"assets":[
  {"symbol":"SOL","native":true,"devnet_mint":"","mainnet_mint":"` + wSOL + `","decimals":9},
  {"symbol":"USDC","native":false,"devnet_mint":"` + devUSDC + `","mainnet_mint":"` + usdcMain + `","decimals":6}]}`
 
-func newEnv(t *testing.T) *env {
+func newEnv(t *testing.T) *env { return newEnvWith(t, policyYAML, nil) }
+
+// newEnvWith monta o ambiente com uma politica e uma fonte de auditoria dadas.
+func newEnvWith(t *testing.T, policyDoc string, audit AuditSource) *env {
 	t.Helper()
 	st, err := store.Open(":memory:")
 	if err != nil {
@@ -132,7 +135,7 @@ func newEnv(t *testing.T) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pol, err := policy.Parse([]byte(policyYAML))
+	pol, err := policy.Parse([]byte(policyDoc))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +146,7 @@ func newEnv(t *testing.T) *env {
 	e := &env{st: st, clk: &clock{t: t0}, logs: &bytes.Buffer{}, tokA: tokA, tokB: tokB}
 	e.quotes = &fakeQuotes{clk: e.clk}
 	e.led = &failLedger{Ledger: st}
-	e.h, err = New(Config{Agents: agents, Registry: reg, Policy: pol, Ledger: e.led, Quotes: e.quotes,
+	e.h, err = New(Config{Agents: agents, Registry: reg, Policy: pol, Ledger: e.led, Quotes: e.quotes, Audit: audit,
 		Now: e.clk.Now, Log: log.New(e.logs, "", 0)})
 	if err != nil {
 		t.Fatal(err)
@@ -159,6 +162,14 @@ type result struct {
 
 func (e *env) post(t *testing.T, token, body string, hdr ...string) result {
 	t.Helper()
+	rr := e.postRaw(t, token, body, hdr...)
+	res := result{code: rr.Code, raw: rr.Body.String()}
+	_ = json.Unmarshal(rr.Body.Bytes(), &res.body)
+	return res
+}
+
+func (e *env) postRaw(t *testing.T, token, body string, hdr ...string) *httptest.ResponseRecorder {
+	t.Helper()
 	req := httptest.NewRequest(http.MethodPost, "/v1/requests", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	if token != "" {
@@ -169,9 +180,7 @@ func (e *env) post(t *testing.T, token, body string, hdr ...string) result {
 	}
 	rr := httptest.NewRecorder()
 	e.h.ServeHTTP(rr, req)
-	res := result{code: rr.Code, raw: rr.Body.String()}
-	_ = json.Unmarshal(rr.Body.Bytes(), &res.body)
-	return res
+	return rr
 }
 
 func reqBody(id, amount, dest string) string {

@@ -397,3 +397,21 @@ func TestFetchComFalhaDaAPINaoViraPreco(t *testing.T) {
 		t.Fatalf("falha da API deve ser erro, veio %+v %v", q, err)
 	}
 }
+
+// A gramatica do preco e fechada: o que big.Rat.SetString aceita a mais
+// (fracao, prefixo de base, expoente gigante) nunca entra.
+func TestGramaticaDoPreco(t *testing.T) {
+	good := []string{"1", "60.488109884458140768923227499", "1.0015876215612509401621687967533321575076665", "1.5e-7", "2E+3", "0.000001", "59.97"}
+	for _, s := range good {
+		if _, ok := validPrice(s); !ok {
+			t.Errorf("%q deveria passar", s)
+		}
+	}
+	bad := []string{"", "0", "0.0", "-1", "+1", ".5", "1.", "01", " 1", "1 ", "1/3", "0x10", "0b1", "1e999999999", "1e100", "1_000", "NaN", "Inf", "1e", "1.5.2",
+		"1" + strings.Repeat("0", 30)}
+	for _, s := range bad {
+		if _, ok := validPrice(s); ok {
+			t.Errorf("%q deveria ser recusado", s)
+		}
+	}
+}
