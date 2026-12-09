@@ -34,5 +34,5 @@ Requested at the end of the anchor and verify block. Scope: the whole repository
 | O6 | Offline verify does not catch a forged anchor together with a forged record (it needs the gateway key) | documented; online catches it |
 | O7 | The public memo includes the agent id and `request_id` | no values, destinations or prices |
 | O8 | `solana-go` brings 114 indirect modules into the binary. `go.sum` matches, but `govulncheck` **has not run** (not installed; installing downloads third-party code outside the plan and needs approval) | run before 15 Dec |
-| O9 | The executor does not exist yet: the rule "only signs a valid, already anchored APPROVE" belongs to T5 | pending |
+| O9 | The executor does not exist yet: the rule "only signs a valid, already anchored APPROVE" belongs to T5 | done (2026-12-09, `docs/EXECUTOR.md`) |
 | O10 | The Coingecko Demo key has never been measured (T1.3) | pending |

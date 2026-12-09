@@ -48,6 +48,7 @@ go run ./cmd/cbctl verify <id> [--offline]
 | `audit_raw` | the second-source call exists and the body matches the stored SHA-256 |
 | `audit_matches_raw` | the recorded second price comes out of the raw body |
 | `audit_recomputed` | divergence and status redone from the two prices and the tolerance |
+| `execution_record` / `execution_chain` | the transfer of the decision, if any: bound to the record, same recipient and amount, and on the network exactly that transfer (`docs/EXECUTOR.md`) |
 | `analyst_policy` / `analyst_consistent` / `analyst_facts` / `analyst_output` | with the LLM analyst required by the registered policy: the review is present, consistent with the verdict, shown exactly the facts of the record, and its stored output passes the validator again (N/A without the analyst; `docs/ANALYST.md`) |
 | `anchor_record` | an intact `anc_<id>` exists |
 | `anchor_binds_record` | the anchor's hash, id and memo are this record's |

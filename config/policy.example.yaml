@@ -13,8 +13,9 @@ assets:
   - SOL
 
 # Public keys (devnet) that may receive funds. Replace with the rehearsal destinations.
+# It must not be the executor wallet: the executor refuses to pay itself.
 destinations:
-  - EtL26XkcPoTDtACgA7BYABFXqumUY2eLtxFQSScZDMTM
+  - ad1sdX3pk2Nke8frtqNnjVofpJhqrW2iZcMMZyph6dw
 
 data:
   max_age_seconds: 60
