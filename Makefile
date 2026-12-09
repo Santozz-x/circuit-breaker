@@ -7,7 +7,7 @@ vet:
 	gofmt -l . | (! grep .)
 	go vet ./...
 
-# Real Coingecko calls (5 requests: /ping, 2 SOL prices, 2 for a nonexistent mint). The key is read from .env and never printed.
+# Real calls to Coingecko, devnet and Gemini: several minutes and API quota. Keys are read from .env and never printed.
 test-integration:
 	@test -f .env || { echo "missing .env (see .env.example)"; exit 1; }
 	@set -a; . ./.env; set +a; go test -tags integration -v -count=1 ./...

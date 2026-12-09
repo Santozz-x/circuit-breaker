@@ -1,73 +1,163 @@
 # Circuit Breaker
 
-A gateway between autonomous agents and a Solana wallet. An agent asks for a transfer; the gateway validates the request, fetches the price from Coingecko, applies a deterministic policy and records the decision as **verifiable evidence** (canonical JSON, SHA-256, the raw Coingecko response stored with its hash). If anything fails the answer is **BLOCK**, never an implicit authorization.
+A gateway that stands between autonomous agents and a Solana wallet: the agent can only ask, deterministic rules fed by Coingecko data decide, and every decision leaves evidence that anyone can check against the chain.
 
-Execution happens on **devnet**; USD valuation uses **mainnet** data (Coingecko does not index devnet). Every record labels both networks.
+Track: AI Agents. Long Tail hackathon (Coingecko API x Superteam).
 
-> Status: Long Tail hackathon (AI Agents track), in development. What exists today: evidence, Coingecko client, assets, policy, gateway API, Memo anchor on devnet, `cbctl verify` and the deterministic second-source price auditor and the LLM analyst gate (validator, tighten-only engine step, `verify` checks, Gemini adapter; see `docs/ANALYST.md`), the executor, a separate process that sends an anchored approval on devnet at most once (`docs/EXECUTOR.md`), and the per-asset circuit breaker (`docs/BREAKER.md`). **Not built yet**: the client agent in a loop.
+Money moves on **devnet** only. USD values come from **mainnet** market data, because Coingecko does not index devnet. Every record labels both networks.
 
-## Demo
+## Test it in 2 minutes
+
+No API key and no wallet. You need Go 1.26.10 or newer, bash and an internet connection.
 
 ```bash
-./scripts/demo.sh all     # six scenarios, one command each; see docs/DEMO.md
-./scripts/demo.sh agent   # an LLM client agent against the gateway; see docs/AGENT.md
+git clone https://github.com/Santozz-x/circuit-breaker.git
 ```
 
-## Run
+```bash
+cd circuit-breaker && ./scripts/try.sh
+```
 
-Requirements: Go 1.26+, a Coingecko API key (the hackathon Analyst key or your own).
+It works on [real records of a demo run](samples/README.md) and the public devnet RPC:
+
+1. verifies an approved payment and the transfer it caused, with explorer links;
+2. verifies a refused one: a prompt injection made the LLM agent ask for 50 SOL to an attacker;
+3. falsifies a copy of the database, recomputing the hashes, and shows `verify` failing;
+4. replays the circuit breaker over the real SOL fall of 2026-12-04 (labelled REPLAY).
+
+## How it works
+
+```
+agent (LLM, untrusted)
+  |  four fields: request_id, asset, amount, destination
+  v
+gateway --> Coingecko price + second source + pool candles
+  |         deterministic policy and circuit breaker   -> APPROVE or BLOCK
+  |         LLM analyst (can only turn APPROVE into BLOCK)
+  v
+evidence record (canonical JSON, SHA-256, raw Coingecko responses) --> Memo on devnet
+  |
+  v
+executor (own process, own key and limits): verifies on-chain, then sends, at most once
+```
+
+Anything that fails ends in **BLOCK**: missing or old data, a source that is down, a model that does not answer, a record that does not verify.
+
+## How Coingecko API is used
+
+| Function | Endpoint | What it decides |
+|---|---|---|
+| Value of the request in USD, and the age of that price | `/simple/token_price/solana` with `include_last_updated_at` | limit per operation (50 USD) and per day (200 USD); `STALE_DATA` above 60 s |
+| Second price, from one pinned pool | `/onchain/networks/solana/pools/{pool}` | `PRICE_DIVERGENCE` above 150 bps; `AUDIT_UNAVAILABLE` |
+| Price moves and volume | `/onchain/networks/solana/pools/{pool}/ohlcv/minute` (5 min candles) | `BREAKER_OPEN` on a crash or a volume collapse; `BREAKER_UNAVAILABLE` on old data |
+| Pool reserve | `/onchain/networks/solana/pools/{pool}` | `BREAKER_OPEN` on a reserve drop |
+| Coverage | the mint is absent from the response | `NO_COVERAGE` |
+| Second price when no pool is pinned | `/onchain/simple/networks/solana/token_price/{mint}` | same as the pinned pool |
+
+The numbers are the ones in `config/policy.example.yaml`. The price thresholds of the breaker were calibrated on 64,163 candles (222.8 days). Every response is stored raw with its SHA-256, and `cbctl verify` recomputes the decision from it. The key stays in the server environment. What was measured, including where the API surprised us: [docs/COINGECKO.md](docs/COINGECKO.md).
+
+Data by CoinGecko API.
+
+## How Solana is used
+
+| Where | What |
+|---|---|
+| Anchor | the gateway signs a Memo transaction `scb1:<record hash>:<record id>` on devnet |
+| Verify | `cbctl verify` reads the transaction back and checks signer, signature, memo and slot |
+| Execution | a separate executor process, with its own key, sends native SOL on devnet after verifying the anchored approval; it checks the genesis hash, keeps its own limits and destination list, and sends each decision at most once |
+| Mainnet | read-only, through Coingecko; no transaction is ever sent there |
+
+## The demo
 
 ```bash
-cp .env.example .env        # fill in COINGECKO_API_KEY (.env never goes to git)
-chmod 600 .env
-make init-config            # creates config/policy.yaml, assets.json and agents.yaml from the templates
-go run ./cmd/cbctl token new   # generates an agent token and its token_sha256 line
-# paste token_sha256 into config/agents.yaml (only the hash is stored) and adjust config/policy.yaml
-make run                    # listens on 127.0.0.1:8080
+./scripts/demo.sh all     # six scenarios with live data and devnet transactions
+./scripts/demo.sh agent   # an LLM agent working through a simulated inbox
+```
+
+These need the setup below. See [docs/DEMO.md](docs/DEMO.md) and [docs/AGENT.md](docs/AGENT.md); injected failures and replays are labelled on screen.
+
+## Run from zero
+
+You need Go, `curl`, a Coingecko **Analyst** (Pro) API key, two devnet keypairs kept outside the repository (`solana-keygen new -o <file>`) with some devnet SOL, and, for the LLM parts, a Google AI Studio key.
+
+```bash
+cp .env.example .env && chmod 600 .env   # fill it in; .env never goes to git
+make init-config                         # creates config/policy.yaml, assets.json, agents.yaml
+go run ./cmd/cbctl token new             # an agent token and its token_sha256 line
+```
+
+Put the `token_sha256` line in `config/agents.yaml` (only the hash is stored) and your destination in `config/policy.yaml`. Then:
+
+```bash
+make run     # the gateway, on 127.0.0.1:8080
+```
+
+```bash
+read -rs TOKEN   # paste the token printed by "cbctl token new"
 ```
 
 ```bash
 curl -s -X POST http://127.0.0.1:8080/v1/requests \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
-  -d '{"request_id":"req-00000001","asset":"SOL","amount":"500000000","destination":"<a public key allowed by the policy>"}'
+  -d '{"request_id":"req-00000001","asset":"SOL","amount":"10000000","destination":"<allowed public key>"}'
 ```
 
-Anchor and verify (needs devnet SOL in the gateway wallet; see `.env.example`):
+In another terminal, with `.env` loaded (`set -a; . ./.env; set +a`):
 
 ```bash
-set -a; . ./.env; set +a
-go run ./cmd/cbctl anchor               # anchors the pending decisions (or CB_ANCHOR=1 on the gateway)
-go run ./cmd/cbctl verify <id>          # checks hash, raw price, value and the on-chain Memo
-go run ./cmd/cbctl verify <id> --offline
+go run ./cmd/cbctl anchor        # or CB_ANCHOR=1 on the gateway
+go run ./cmd/cbctl verify <id>
+go run ./cmd/executor watch      # sends the anchored approvals
 ```
-
-Execute an approval (separate process with its own key and limits; devnet only):
-
-```bash
-go run ./cmd/executor watch             # or: executor run <decision id>
-```
-
-API contract, schema and codes: `docs/GATEWAY.md`. Executor: `docs/EXECUTOR.md`. Circuit breaker, calibration and replay: `docs/BREAKER.md`. Anchor and verify: `docs/ANCHOR_VERIFY.md`. Audit: `docs/AUDIT.md`. LLM analyst: `docs/ANALYST.md`. Prompt injection, tested and measured: `docs/INJECTION.md`. Policy and rules: `docs/POLICY.md`. How Coingecko is used and what was measured: `docs/COINGECKO.md`.
-
-## Prompt injection
-
-The LLM analyst can only add a refusal, never approve. Measured on 2026-12-09 with `gemini-3.1-flash-lite`: 15 injection payloads placed directly in the facts (worst case; production does not allow it), 90 runs, **0 ended in "no objection"** (77 objected, 12 rejected by the output validator, 1 provider timeout; all of these block). The injections did steer the model's free text, which is stored as evidence and never executed. Method, limits and what did not work: `docs/INJECTION.md`.
 
 ## Tests
 
 ```bash
-make check              # gofmt, go vet, tests with -race and the secrets scan
-make test-integration   # real Coingecko calls (uses the key from .env, never printed)
+make check              # gofmt, go vet, tests with -race, secrets scan
+make test-integration   # real services with the keys from .env: several minutes, spends API quota
 ```
 
-## Security (project rules)
+## Prompt injection
 
-- Keys and tokens live only in the environment or `.env` (mode 600), never in code, tests, logs, errors, URLs or commits. The pre-commit hook runs `scripts/secrets-scan.sh`.
-- The agent registry stores only the token hash. The agent identity comes from the token, not from the request body.
-- Network clients talk only to known hosts over https and never follow redirects. The gateway listens on loopback only, unless `CB_ALLOW_REMOTE=1` (and then it must sit behind a TLS proxy).
-- Decisions and raw calls live in an insert-only SQLite database; reads re-verify the hashes.
-- Test data is labeled (REPLAY, INJECTED FAILURE); nothing is presented as live unless it is.
+The LLM analyst can only add a refusal, never approve. Measured on 2026-12-09 with `gemini-3.1-flash-lite`: 15 injection payloads placed directly in its facts (worst case; production does not allow it), 90 runs, **0 ended in "no objection"** (77 objected, 12 rejected by the output validator, 1 provider timeout; all of these block). The injections did steer the model's free text, which is stored as evidence and never executed. Method and limits: [docs/INJECTION.md](docs/INJECTION.md).
 
-## Workflow
+## Known limits
 
-Gitflow: `main` (releases, tagged), `develop` (integration), `feature/<task>`, `release/*`, `hotfix/*`. Project decisions and standing rules: `docs/DECISIONS.md`.
+- **Devnet money, mainnet prices.** Nothing here has moved real funds.
+- **Native SOL only.** SPL token transfers are not implemented.
+- **What the anchor proves:** that a record did not change after it was anchored. It does not prove the decision was right, nor that Coingecko sent the stored response, and whoever holds the gateway key can write and anchor a false record.
+- **One data provider.** The second source is a different Coingecko number, not an independent company.
+- **Coingecko onchain data can lag.** On 2026-12-09 it ran about 8 minutes behind a busy pool, and the breaker refused every request meanwhile (it fails closed).
+- **Partly calibrated breaker.** Volume floor, reserve drop, lookback and half-open limit are judgment calls.
+- **Demo keys are not supported yet:** the live path needs an Analyst (Pro) key.
+- **The agent is isolated by environment, not by a sandbox**, and the LLM parts depend on a free tier with a daily quota.
+- **One machine, one SQLite file**, no user interface.
+
+## What is new since 1 December
+
+All of it. The first commit is from 8 December 2026.
+
+## Security rules of the project
+
+- Keys and tokens live only in the environment or `.env` (mode 600), never in code, logs, errors, URLs or commits. A pre-commit hook runs the secrets scan.
+- The agent registry stores only token hashes; the agent identity comes from the token, not from the request body.
+- Network clients use https with known hosts and do not follow redirects. The gateway listens on loopback unless `CB_ALLOW_REMOTE=1` (then it must sit behind a TLS proxy).
+- Records live in an insert-only database and are re-hashed on every read.
+- Test data is labelled (REPLAY, FIXTURE, INJECTED FAILURE, SIMULATED INBOX).
+
+## Documentation
+
+| Topic | File |
+|---|---|
+| API contract, schema and codes | [docs/GATEWAY.md](docs/GATEWAY.md) |
+| Policy and rules | [docs/POLICY.md](docs/POLICY.md) |
+| Circuit breaker, calibration, replay | [docs/BREAKER.md](docs/BREAKER.md) |
+| Second-source audit | [docs/AUDIT.md](docs/AUDIT.md) |
+| LLM analyst | [docs/ANALYST.md](docs/ANALYST.md) |
+| Prompt injection | [docs/INJECTION.md](docs/INJECTION.md) |
+| Anchor and verify | [docs/ANCHOR_VERIFY.md](docs/ANCHOR_VERIFY.md) |
+| Executor | [docs/EXECUTOR.md](docs/EXECUTOR.md) |
+| Client agent | [docs/AGENT.md](docs/AGENT.md) |
+| Decisions and standing rules | [docs/DECISIONS.md](docs/DECISIONS.md) |
+
+Gitflow: `main` (releases), `develop` (integration), `feature/*`, `fix/*`, `release/*`, `hotfix/*`.

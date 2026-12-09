@@ -69,6 +69,8 @@ It runs the same rules and machine over recorded candles. The fixture is the rea
 
 The gateway reads each asset every minute on its own, and again for a request when the last reading is older than 20 seconds: about 2,900 calls a day per asset. `cbctl breaker status` shows the stored state. Every change of state is an evidence record (`breaker_transition`) with the signals and call ids, anchored like a decision.
 
+Coingecko onchain data can lag (docs/COINGECKO.md): while the newest candle is older than `max_data_age_seconds`, every request of the asset is blocked with `BREAKER_UNAVAILABLE`. Before a live demonstration, send one request and look at the reasons.
+
 ## Verification
 
 `cbctl verify <decision id>` checks `breaker_policy` (the registered policy requires it; no `APPROVE` with an open or unread breaker), `breaker_raw` (both calls stored and intact) and `breaker_recomputed` (signals and breaches recomputed from the raw bodies with the registered thresholds).
