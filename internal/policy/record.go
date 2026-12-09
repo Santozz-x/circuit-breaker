@@ -70,6 +70,24 @@ func (d *Decision) Body() map[string]any {
 		}
 		body["valuation"] = val
 	}
+	if d.AuditStatus != "" {
+		au := map[string]any{"status": d.AuditStatus, "tolerance_bps": d.AuditToleranceBps}
+		if a := in.Audit; a != nil {
+			if a.Second != nil {
+				au["second_source"] = a.Second.Source
+				au["second_price_usd"] = a.Second.PriceUSD
+				au["second_call_id"] = a.Second.CallID
+				au["second_observed_at"] = a.Second.ObservedAt.UTC().Format(timeLayout)
+			}
+			if a.Err != nil {
+				au["error"] = cleanDetail(a.Err.Error())
+			}
+		}
+		if d.AuditDivergenceBps != nil {
+			au["divergence_bps"] = market.FormatBps(d.AuditDivergenceBps)
+		}
+		body["audit"] = au
+	}
 	if in.DailySpentUSD != nil {
 		body["daily_spent_usd"] = market.FormatUSD(in.DailySpentUSD, 6)
 	}
@@ -117,6 +135,11 @@ func Register(ctx context.Context, l Ledger, p *Policy, id string, now time.Time
 			"name": p.Name, "version": int64(p.Version), "hash": p.hash,
 		},
 		"previous_policy_hash": prev,
+	}
+	if p.auditTol != nil {
+		// A tolerancia fica no registro da politica para o verify conferir
+		// que a decisao usou a que foi registrada.
+		body["audit_max_divergence_bps"] = int64(p.Audit.MaxDivergenceBps)
 	}
 	rec, err := evidence.New(id, TypePolicyChange, now, "", body)
 	if err != nil {

@@ -14,6 +14,7 @@ import (
 	"os"
 	"regexp"
 	"sort"
+	"strings"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -45,8 +46,12 @@ type Policy struct {
 	Destinations  []string      `yaml:"destinations"`
 	Data          DataRules     `yaml:"data"`
 	Authorization Authorization `yaml:"authorization"`
+	// Audit e opcional: ausente = sem conferencia por segunda fonte. Presente,
+	// o preco so vale se a segunda fonte concordar (T6.1).
+	Audit *AuditRules `yaml:"audit"`
 
 	perOp, daily *big.Rat
+	auditTol     *big.Rat
 	assetSet     map[string]bool
 	destSet      map[string]bool
 	fresh        market.Freshness
@@ -69,6 +74,23 @@ type DataRules struct {
 // Authorization fixa por quanto tempo uma aprovacao vale.
 type Authorization struct {
 	ValiditySeconds int `yaml:"validity_seconds"`
+}
+
+// AuditRules fixa a divergencia maxima aceita entre o preco principal e o da
+// segunda fonte, em pontos-base (100 bps = 1%).
+type AuditRules struct {
+	MaxDivergenceBps int `yaml:"max_divergence_bps"`
+}
+
+// AuditEnabled diz se a politica exige a conferencia por segunda fonte.
+func (p *Policy) AuditEnabled() bool { return p != nil && p.auditTol != nil }
+
+// AuditMaxDivergenceBps devolve a tolerancia (0 quando a auditoria esta desligada).
+func (p *Policy) AuditMaxDivergenceBps() int64 {
+	if !p.AuditEnabled() {
+		return 0
+	}
+	return int64(p.Audit.MaxDivergenceBps)
 }
 
 // LoadFile le e valida o arquivo. Qualquer problema e erro: falha rapida.
@@ -101,10 +123,49 @@ func Parse(data []byte) (*Policy, error) {
 	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("%w: so um documento YAML e permitido", ErrInvalid)
 	}
+	if err := checkIntegerFields(data); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrInvalid, err)
+	}
 	if err := p.validate(); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrInvalid, err)
 	}
 	return &p, nil
+}
+
+// intFields sao os campos que devem ser inteiros no YAML, por caminho.
+var intFields = [][]string{
+	{"schema_version"}, {"version"},
+	{"data", "max_age_seconds"}, {"data", "max_future_skew_seconds"},
+	{"authorization", "validity_seconds"},
+	{"audit", "max_divergence_bps"},
+}
+
+// checkIntegerFields recusa numero nao inteiro (50.5, 5e1, 60.0) num campo
+// inteiro. O decodificador de YAML trunca em silencio (50.5 viraria 50), e uma
+// politica nao pode valer algo diferente do que esta escrita.
+func checkIntegerFields(data []byte) error {
+	var raw map[string]any
+	if err := yaml.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	for _, path := range intFields {
+		var cur any = raw
+		for _, k := range path {
+			m, ok := cur.(map[string]any)
+			if !ok {
+				cur = nil
+				break
+			}
+			cur = m[k]
+		}
+		if cur == nil {
+			continue // ausente: a validacao de cada campo decide
+		}
+		if _, ok := cur.(int); !ok {
+			return fmt.Errorf("%s deve ser um numero inteiro", strings.Join(path, "."))
+		}
+	}
+	return nil
 }
 
 func (p *Policy) validate() error {
@@ -162,6 +223,12 @@ func (p *Policy) validate() error {
 	if p.Authorization.ValiditySeconds < 1 || p.Authorization.ValiditySeconds > 3600 {
 		return errors.New("authorization.validity_seconds fora de 1..3600")
 	}
+	if p.Audit != nil {
+		if p.Audit.MaxDivergenceBps < 1 || p.Audit.MaxDivergenceBps > 10000 {
+			return errors.New("audit.max_divergence_bps fora de 1..10000")
+		}
+		p.auditTol = big.NewRat(int64(p.Audit.MaxDivergenceBps), 1)
+	}
 	p.fresh = market.Freshness{
 		MaxAge:        time.Duration(p.Data.MaxAgeSeconds) * time.Second,
 		MaxFutureSkew: time.Duration(p.Data.MaxFutureSkewSeconds) * time.Second,
@@ -195,7 +262,7 @@ func (p *Policy) seal() error {
 		}
 		return out
 	}
-	canon, err := evidence.Canonical(map[string]any{
+	content := map[string]any{
 		"schema_version": int64(p.SchemaVersion),
 		"name":           p.Name,
 		"version":        int64(p.Version),
@@ -210,7 +277,13 @@ func (p *Policy) seal() error {
 			"max_future_skew_seconds": int64(p.Data.MaxFutureSkewSeconds),
 		},
 		"authorization": map[string]any{"validity_seconds": int64(p.Authorization.ValiditySeconds)},
-	})
+	}
+	// So entra no conteudo quando ligada: politicas sem auditoria mantem o hash
+	// que ja foi registrado.
+	if p.auditTol != nil {
+		content["audit"] = map[string]any{"max_divergence_bps": int64(p.Audit.MaxDivergenceBps)}
+	}
+	canon, err := evidence.Canonical(content)
 	if err != nil {
 		return err
 	}
