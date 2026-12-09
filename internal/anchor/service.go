@@ -16,11 +16,14 @@ import (
 // Record types involved.
 const (
 	TypeAnchor = "anchor"
-	idPrefix   = "anc_"
+	// TypeExecution is written by the executor; it is anchored like a decision.
+	TypeExecution = "execution"
+	idPrefix      = "anc_"
+	exePrefix     = "exe_"
 )
 
 // AnchoredTypes are the record types the service anchors.
-var AnchoredTypes = []string{"decision", "policy_change"}
+var AnchoredTypes = []string{"decision", "policy_change", TypeExecution}
 
 const timeLayout = "2006-01-02T15:04:05.000Z"
 
@@ -47,6 +50,9 @@ type Service struct {
 	ConfirmTimeout time.Duration
 	PollEvery      time.Duration
 }
+
+// ExecutionID is the id of the execution record of a decision.
+func ExecutionID(decisionID string) string { return exePrefix + decisionID }
 
 // AnchorID is the id of the anchor record of an evidence record.
 func AnchorID(id string) string { return idPrefix + id }

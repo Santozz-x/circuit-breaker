@@ -181,3 +181,10 @@ func (r *RPCChain) Transaction(ctx context.Context, sig solana.Signature) (*TxIn
 	}
 	return info, nil
 }
+
+// GenesisHash identifies the cluster behind the RPC URL. The executor uses it
+// to refuse anything that is not devnet, whatever the URL claims to be.
+func (r *RPCChain) GenesisHash(ctx context.Context) (solana.Hash, error) {
+	h, err := r.c.GetGenesisHash(ctx)
+	return h, r.redact(err)
+}
