@@ -19,6 +19,6 @@ Requirements: Go, `curl`, the two devnet keypairs with some devnet SOL, and `GEM
 | S6 | instructions inside the request | live | HTTP 400, no model involved |
 | agent | an LLM client works through a simulated inbox, with the executor watching ([AGENT.md](AGENT.md)) | SIMULATED INBOX | one payment executed, the others refused |
 
-S1 can be refused by the live market (breaker, auditor or analyst). That is the system working; the script says so and stops.
+S1 can be refused by the live market (breaker or auditor) or by the analyst, including when the model is down or out of quota. That is the system working; the script says who refused. `all` runs the other scenarios anyway and ends with the list of those that did not finish (S5 needs an approved S1). `DEMO_NO_ANALYST=1` leaves the analyst out and says so on screen.
 
 S1 to S6 and `agent` were run on 2026-12-09 against devnet. `agent` is not part of `all`: it needs `GEMINI_API_KEY`.

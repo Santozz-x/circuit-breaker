@@ -199,11 +199,21 @@ func Register(ctx context.Context, l Ledger, p *Policy, id string, now time.Time
 		// verify recomputes the signals against the registered thresholds.
 		body["breaker_rules"] = p.rules.Map()
 	}
-	rec, err := evidence.New(id, TypePolicyChange, now, "", body)
-	if err != nil {
-		return false, err
+	appendAs := func(id string) error {
+		rec, err := evidence.New(id, TypePolicyChange, now, "", body)
+		if err != nil {
+			return err
+		}
+		return l.AppendEvidence(ctx, rec)
 	}
-	if err := l.AppendEvidence(ctx, rec); err != nil {
+	err = appendAs(id)
+	// Going back to a policy that was registered before is a new change, and the
+	// caller's id may already name the first one. The store is insert-only, so
+	// this change gets an id of its own.
+	if errors.Is(err, store.ErrDuplicate) {
+		err = appendAs(fmt.Sprintf("%s_%d", id, now.UnixNano()))
+	}
+	if err != nil {
 		return false, err
 	}
 	return true, nil
