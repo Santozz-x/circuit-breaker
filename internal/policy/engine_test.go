@@ -327,6 +327,37 @@ func TestExternalErrorDetailIsSanitized(t *testing.T) {
 	}
 }
 
+// A startup that goes back to an earlier policy asks for the id that policy
+// already used (the caller derives it from the hash). It must still start.
+func TestRegisterPolicyGoingBackToAnEarlierOne(t *testing.T) {
+	st, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+	p1 := mustPolicy(t, yamlBase)
+	p2 := mustPolicy(t, strings.Replace(yamlBase, `"50"`, `"60"`, 1))
+
+	for i, p := range []*Policy{p1, p2, p1, p2, p1} {
+		at := t0.Add(time.Duration(i) * time.Hour)
+		if ch, err := Register(ctx, st, p, "pol_"+p.Hash()[:16], at); err != nil || !ch {
+			t.Fatalf("startup %d: changed=%v err=%v", i, ch, err)
+		}
+		last, err := st.LastEvidenceOfType(ctx, TypePolicyChange)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := last.Body["policy"].(map[string]any)["hash"]; got != p.Hash() {
+			t.Fatalf("startup %d: last registered %v, want %s", i, got, p.Hash())
+		}
+	}
+	all, _ := st.ListEvidence(ctx)
+	if len(all) != 5 {
+		t.Errorf("every change must stay on record, got %d", len(all))
+	}
+}
+
 func TestRegisterPolicyStoresChange(t *testing.T) {
 	st, err := store.Open(":memory:")
 	if err != nil {
