@@ -1,0 +1,9 @@
+# Agent registry. Stores ONLY the token hash (SHA-256), never the token.
+# Generate a pair with: go run ./cmd/cbctl token new
+# The token goes to the agent (in its own environment variable); the hash comes here.
+# Removing an agent from this file revokes its access on the next start.
+schema_version: 1
+agents:
+  - id: example-agent
+    # hash of a throwaway token; it matches no token in use
+    token_sha256: "0000000000000000000000000000000000000000000000000000000000000000"

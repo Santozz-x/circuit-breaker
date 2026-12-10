@@ -1,4 +1,4 @@
-# Segredos: nunca versionar
+# Secrets: never version these
 .env
 .env.*
 !.env.example
@@ -15,3 +15,11 @@ data/
 *.db-wal
 *.db-shm
 .cache/
+
+# configuracao local real (os *.example.* sao versionados)
+config/agents.yaml
+config/policy.yaml
+config/assets.json
+
+# real records for scripts/try.sh (no secrets; see samples/README.md)
+!samples/evidence.db

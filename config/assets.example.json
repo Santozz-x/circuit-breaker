@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "assets": [
+    {
+      "symbol": "SOL",
+      "native": true,
+      "devnet_mint": "",
+      "mainnet_mint": "So11111111111111111111111111111111111111112",
+      "decimals": 9
+    }
+  ]
+}
