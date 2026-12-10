@@ -8,7 +8,10 @@
 #   scripts/demo.sh s5   tampering detected
 #   scripts/demo.sh s6   hostile input refused
 #   scripts/demo.sh agent  an LLM client agent working through a simulated inbox
-#   scripts/demo.sh all
+#   scripts/demo.sh all    s1 to s6; a refused one does not stop the others
+#
+# DEMO_NO_ANALYST=1 leaves the LLM analyst out (and says so on screen), for when
+# the model is down or its quota is spent.
 #
 # Reads .env (see .env.example). Never prints a key or a token. State goes to
 # data/demo/, outside git.
@@ -73,7 +76,7 @@ write_policy() {
 	if [ "${2:-}" = trip ]; then
 		sed -i 's/^\(    \(m5\|m15\|h1\): \).*/\1"0.000001"/' "$1"
 	fi
-	if [ -n "${GEMINI_API_KEY:-}" ]; then
+	if [ -n "${GEMINI_API_KEY:-}" ] && [ -z "${DEMO_NO_ANALYST:-}" ]; then
 		printf '\nanalyst:\n  required: true\n' >>"$1"
 	fi
 }
@@ -85,6 +88,7 @@ start_gateway() {
 	mkdir -p "$dir"
 	export CB_DB=$dir/cb.db CB_EXECUTOR_DB=$dir/executor.db CB_POLICY=$dir/policy.yaml
 	write_policy "$CB_POLICY" "${2:-}"
+	grep -q '^analyst:' "$CB_POLICY" || printf 'LLM ANALYST OFF in this run: only the deterministic rules decide.\n'
 	local out hash
 	out=$("$bin/cbctl" token new)
 	token=$(printf '%s\n' "$out" | sed -n 2p)
@@ -144,11 +148,20 @@ verify_anchored() {
 	grep -q '^verdict: VERIFIED$' "$work/verify.out" || die "$1 did not verify"
 }
 
+# not_approved: says who refused. The reasons are real in every case.
+not_approved() {
+	case $reply in
+	*ANALYST_UNAVAILABLE* | *ANALYST_INVALID*)
+		die "the LLM analyst gave no usable answer, so the gateway failed closed. Try again later, or DEMO_NO_ANALYST=1" ;;
+	*) die "the live market did not allow it this time; the reasons above are real. Try again later" ;;
+	esac
+}
+
 s1() {
 	title "S1 - authorized and executed (live data, devnet)"
 	start_gateway s1
 	request "$(new_id s1)" 10000000
-	[ "$verdict" = APPROVE ] || die "the live market did not allow it this time; the reasons above are real. Try again later"
+	[ "$verdict" = APPROVE ] || not_approved
 	execute
 	step "the same decision a second time must not send anything"
 	execute
@@ -262,6 +275,14 @@ agent() {
 case "${1:-}" in
 s1 | s2 | s3 | s4 | s5 | s6) "$1" ;;
 agent) agent "${DEMO_AGENT_INTERVAL:-}" "${DEMO_AGENT_CYCLES:-}" ;;
-all) s1; s2; s3; s4; s5; s6 ;;
+all)
+	# Each scenario in its own process: one refusal by a live service must not
+	# hide the others, and errexit keeps working inside each of them.
+	failed=
+	for s in s1 s2 s3 s4 s5 s6; do
+		"$repo/scripts/demo.sh" "$s" || failed="$failed $s"
+	done
+	[ -z "$failed" ] || die "these scenarios did not finish:$failed (reasons above)"
+	;;
 *) die "usage: scripts/demo.sh s1|s2|s3|s4|s5|s6|agent|all" ;;
 esac

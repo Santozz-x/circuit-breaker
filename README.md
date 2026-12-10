@@ -81,7 +81,7 @@ Data by CoinGecko API.
 ./scripts/demo.sh agent   # an LLM agent working through a simulated inbox
 ```
 
-These need the setup below. See [docs/DEMO.md](docs/DEMO.md) and [docs/AGENT.md](docs/AGENT.md); injected failures and replays are labelled on screen.
+These need the setup below. The analyst and the agent use the Gemini free tier, which can be overloaded or out of daily quota: the gateway then fails closed, and `DEMO_NO_ANALYST=1` runs the scenarios without the analyst. See [docs/DEMO.md](docs/DEMO.md) and [docs/AGENT.md](docs/AGENT.md); injected failures and replays are labelled on screen.
 
 ## Run from zero
 
@@ -93,7 +93,9 @@ make init-config                         # creates config/policy.yaml, assets.js
 go run ./cmd/cbctl token new             # an agent token and its token_sha256 line
 ```
 
-Put the `token_sha256` line in `config/agents.yaml` (only the hash is stored) and your destination in `config/policy.yaml`. Then:
+Put the `token_sha256` line in `config/agents.yaml` (only the hash is stored) and your destination in `config/policy.yaml`. The destination cannot be the executor wallet.
+
+In `.env`, `CB_ANCHOR_PUBKEY` is the public key of the gateway keypair (`solana address -k <file>`), and the executor has no default limits: set `EXECUTOR_MAX_LAMPORTS`, `EXECUTOR_DAILY_LAMPORTS` (1 SOL = 1000000000) and `EXECUTOR_DESTINATIONS` (the same destination). Then:
 
 ```bash
 make run     # the gateway, on 127.0.0.1:8080
@@ -113,15 +115,18 @@ In another terminal, with `.env` loaded (`set -a; . ./.env; set +a`):
 
 ```bash
 go run ./cmd/cbctl anchor        # or CB_ANCHOR=1 on the gateway
-go run ./cmd/cbctl verify <id>
+go run ./cmd/cbctl verify <id>   # <id> is the decision_id of the reply
 go run ./cmd/executor watch      # sends the anchored approvals
 ```
+
+An approval expires 120 seconds after the decision (`authorization.validity_seconds`); the executor refuses it afterwards. If it expired, send a new `request_id`.
 
 ## Tests
 
 ```bash
 make check              # gofmt, go vet, tests with -race, secrets scan
 make test-integration   # real services with the keys from .env: several minutes, spends API quota
+                        # (the injection suite can use up the daily Gemini free quota)
 ```
 
 The images in this file are built from real output by `scripts/images/render.py` (Python 3, headless Chromium, ImageMagick, devnet access).
