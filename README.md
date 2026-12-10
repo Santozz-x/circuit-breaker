@@ -162,3 +162,7 @@ All of it. The first commit is from 8 December 2026.
 | Decisions and standing rules | [docs/DECISIONS.md](docs/DECISIONS.md) |
 
 Gitflow: `main` (releases), `develop` (integration), `feature/*`, `fix/*`, `release/*`, `hotfix/*`.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
