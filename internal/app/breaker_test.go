@@ -36,22 +36,36 @@ type fakeMarket struct {
 	lastClose string
 	poolDown  bool
 	poolPrice string
+	candleLag int64  // seconds the pool candles are behind (a multiple of 300)
+	series    string // newest price of the aggregate series; "" = the series is down
 }
 
 func breakerFixture(t *testing.T) (*fixture, *fakeMarket) {
 	t.Helper()
 	f := newFixture(t)
-	fm := &fakeMarket{lastClose: "60", poolPrice: "60"}
+	fm := &fakeMarket{lastClose: "60", poolPrice: "60", series: "60"}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case strings.Contains(r.URL.Path, "/ohlcv/"):
 			now := time.Now().Unix()
-			start := now - now%300
+			start := now - now%300 - fm.candleLag
 			rows := []string{fmt.Sprintf("[%d,1,1,1,%s,500000]", start, fm.lastClose)}
 			for i := int64(1); i < 20; i++ {
 				rows = append(rows, fmt.Sprintf("[%d,1,1,1,60,500000]", start-i*300))
 			}
 			fmt.Fprintf(w, `{"data":{"attributes":{"ohlcv_list":[%s]}},"meta":{"base":{"address":%q}}}`, strings.Join(rows, ","), wSOL)
+		case r.URL.Path == "/coins/solana/market_chart":
+			if fm.series == "" {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			last := time.Now().Add(-90 * time.Second).UnixMilli()
+			var rows []string
+			for i := int64(30); i > 0; i-- {
+				rows = append(rows, fmt.Sprintf("[%d,60]", last-i*300_000))
+			}
+			rows = append(rows, fmt.Sprintf("[%d,%s]", last, fm.series))
+			fmt.Fprintf(w, `{"prices":[%s]}`, strings.Join(rows, ","))
 		case strings.Contains(r.URL.Path, "/pools/"):
 			if fm.poolDown {
 				w.WriteHeader(http.StatusNotFound)

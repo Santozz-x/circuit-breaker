@@ -22,6 +22,9 @@ const candleSeconds = 300
 // towards closing: three requests in one second are one observation.
 const spacing = time.Minute
 
+// coinIDRe: the id goes into a URL path.
+var coinIDRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
+
 var decimalRe = regexp.MustCompile(`^[0-9]{1,12}(\.[0-9]{1,6})?$`)
 
 // Rules are the thresholds. They live in the policy file, so they are hashed
@@ -37,6 +40,7 @@ type Rules struct {
 	LookbackSeconds   int // a breach keeps counting for this long
 	NormalToClose     int // normal readings, at least a minute apart
 	HalfOpenMaxUSD    string
+	Degraded          *Degraded // nil: late candles simply block
 }
 
 // Validate checks ranges and formats.
@@ -67,6 +71,19 @@ func (r Rules) Validate() error {
 	if len(r.Pools) == 0 {
 		return bad("pools cannot be empty")
 	}
+	if d := r.Degraded; d != nil {
+		if !decimalRe.MatchString(d.MaxUSD) || rat(d.MaxUSD).Sign() <= 0 {
+			return bad("degraded.max_usd must be a positive decimal, got %q", d.MaxUSD)
+		}
+		if len(d.Coins) != len(r.Pools) {
+			return bad("degraded.coin_ids needs exactly the assets of pools")
+		}
+		for sym := range r.Pools {
+			if !coinIDRe.MatchString(d.Coins[sym]) {
+				return bad("degraded.coin_ids.%s is missing or is not a coin id", sym)
+			}
+		}
+	}
 	return nil
 }
 
@@ -90,7 +107,7 @@ func (r Rules) Map() map[string]any {
 		pools[k] = v
 	}
 	norm := func(s string) string { return rat(s).FloatString(6) }
-	return map[string]any{
+	out := map[string]any{
 		"pools":                    pools,
 		"max_move_percent":         map[string]any{"m5": norm(r.MaxMove5m), "m15": norm(r.MaxMove15m), "h1": norm(r.MaxMove1h)},
 		"min_volume_1h_usd":        norm(r.MinVolume1hUSD),
@@ -100,6 +117,15 @@ func (r Rules) Map() map[string]any {
 		"normal_samples_to_close":  int64(r.NormalToClose),
 		"half_open_max_usd":        norm(r.HalfOpenMaxUSD),
 	}
+	// Absent when off: the hash of a policy without the mode does not change.
+	if d := r.Degraded; d != nil {
+		coins := map[string]any{}
+		for k, v := range d.Coins {
+			coins[k] = v
+		}
+		out["degraded"] = map[string]any{"max_usd": norm(d.MaxUSD), "coin_ids": coins}
+	}
+	return out
 }
 
 // RulesFromMap reads back a Map (from a stored record).
@@ -127,6 +153,13 @@ func RulesFromMap(m map[string]any) (Rules, error) {
 	}
 	for k, v := range pools {
 		r.Pools[k] = str(v)
+	}
+	if d, ok := m["degraded"].(map[string]any); ok {
+		r.Degraded = &Degraded{MaxUSD: str(d["max_usd"]), Coins: map[string]string{}}
+		coins, _ := d["coin_ids"].(map[string]any)
+		for k, v := range coins {
+			r.Degraded.Coins[k] = str(v)
+		}
 	}
 	return r, r.Validate()
 }

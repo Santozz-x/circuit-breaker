@@ -9,6 +9,7 @@ import (
 	"math/big"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"circuitbreaker/internal/coingecko"
@@ -43,6 +44,8 @@ type Observation struct {
 	CandleCall string
 	PoolCall   string
 	ObservedAt time.Time
+	// Fallback is set in degraded mode; Candles are then late or absent.
+	Fallback *Fallback
 }
 
 // Anomaly is one breached rule.
@@ -57,22 +60,53 @@ type Reading struct {
 	Change5m, Change15m, Change1h string // signed percent of the newest candle
 	Volume1hUSD                   string
 	DataTime                      time.Time
+	Degraded                      bool // judged on the aggregate series
 }
 
-// Fetch asks Coingecko for the candles and the current state of the pool.
-func Fetch(ctx context.Context, g market.Getter, r Rules, pool, mint string) (*Observation, error) {
-	path := "/onchain/networks/solana/pools/" + pool
-	c, err := g.Get(ctx, path+"/ohlcv/minute", map[string]string{
+func poolPath(address string) string { return "/onchain/networks/solana/pools/" + address }
+
+// Fetch asks Coingecko for the candles and the current state of the pool. With
+// degraded mode configured, candles that cannot be fetched or are older than
+// the limit are replaced by the aggregate series. A response that is malformed
+// or about something else is never replaced: it blocks.
+func Fetch(ctx context.Context, g market.Getter, r Rules, symbol, mint string, now func() time.Time) (*Observation, error) {
+	pool := r.Pools[symbol]
+	coinID := ""
+	if r.Degraded != nil {
+		coinID = r.Degraded.Coins[symbol]
+	}
+	c, err := g.Get(ctx, poolPath(pool)+"/ohlcv/minute", map[string]string{
 		"aggregate": "5", "currency": "usd", "token": "base", "limit": strconv.Itoa(r.candleLimit()),
 	})
 	if err != nil {
-		return nil, fmt.Errorf("%w: candles: %w", ErrData, err)
+		if coinID == "" || ctx.Err() != nil {
+			return nil, fmt.Errorf("%w: candles: %w", ErrData, err)
+		}
+		return fetchDegraded(ctx, g, nil, pool, mint, coinID, reasonText("candles: "+err.Error()))
 	}
-	p, err := g.Get(ctx, path, nil)
+	if coinID != "" {
+		cs, err := ParseCandles(c, mint)
+		if err != nil {
+			return nil, err
+		}
+		if age := now().Unix() - cs[len(cs)-1].Time; age > int64(r.MaxDataAgeSeconds) {
+			return fetchDegraded(ctx, g, c, pool, mint, coinID, fmt.Sprintf("newest candle is %ds old", age))
+		}
+	}
+	p, err := g.Get(ctx, poolPath(pool), nil)
 	if err != nil {
 		return nil, fmt.Errorf("%w: pool: %w", ErrData, err)
 	}
 	return Parse(c, p, pool, mint)
+}
+
+// reasonText keeps an external error text short and valid for the evidence.
+func reasonText(s string) string {
+	s = strings.ToValidUTF8(s, "?")
+	if r := []rune(s); len(r) > 200 {
+		s = string(r[:200]) + "..."
+	}
+	return s
 }
 
 func decode(rec *coingecko.CallRecord, v any) error {
@@ -141,6 +175,15 @@ func Parse(candles, pool *coingecko.CallRecord, address, mint string) (*Observat
 	if err != nil {
 		return nil, err
 	}
+	o := &Observation{Pool: address, Candles: cs, CandleCall: candles.ID}
+	if err := o.readPool(pool, address, mint); err != nil {
+		return nil, err
+	}
+	return o, nil
+}
+
+// readPool fills the observation with the current state of the pool.
+func (o *Observation) readPool(pool *coingecko.CallRecord, address, mint string) error {
 	var out struct {
 		Data struct {
 			Attributes struct {
@@ -163,21 +206,20 @@ func Parse(candles, pool *coingecko.CallRecord, address, mint string) (*Observat
 		} `json:"data"`
 	}
 	if err := decode(pool, &out); err != nil {
-		return nil, err
+		return err
 	}
 	a := out.Data.Attributes
 	if a.Address != address || out.Data.Relationships.Base.Data.ID != "solana_"+mint {
-		return nil, fmt.Errorf("%w: the answer is not about the pinned pool of the asset", ErrData)
+		return fmt.Errorf("%w: the answer is not about the pinned pool of the asset", ErrData)
 	}
 	buys, e1 := a.Transactions.H1.Buys.Int64()
 	sells, e2 := a.Transactions.H1.Sells.Int64()
 	if !positive(a.Reserve) || e1 != nil || e2 != nil || buys < 0 || sells < 0 {
-		return nil, fmt.Errorf("%w: pool without reserve or transactions", ErrData)
+		return fmt.Errorf("%w: pool without reserve or transactions", ErrData)
 	}
-	return &Observation{
-		Pool: address, Candles: cs, ReserveUSD: a.Reserve, Tx1h: buys + sells,
-		CandleCall: candles.ID, PoolCall: pool.ID, ObservedAt: pool.FetchedAt.UTC(),
-	}, nil
+	o.ReserveUSD, o.Tx1h = a.Reserve, buys+sells
+	o.PoolCall, o.ObservedAt = pool.ID, pool.FetchedAt.UTC()
+	return nil
 }
 
 // closeAt is the close of the last candle at or before t.
@@ -206,6 +248,9 @@ func move(cs []Candle, c Candle, n int64) (*big.Rat, error) {
 // A price breach on any candle inside the lookback counts, so a crash that
 // happened between two readings, or just before a restart, is still seen.
 func Evaluate(r Rules, o *Observation, reserveRef string, now time.Time) (*Reading, error) {
+	if o != nil && o.Fallback != nil {
+		return evaluateDegraded(r, o, reserveRef, now)
+	}
 	if o == nil || len(o.Candles) == 0 {
 		return nil, fmt.Errorf("%w: no observation", ErrData)
 	}
@@ -219,36 +264,8 @@ func Evaluate(r Rules, o *Observation, reserveRef string, now time.Time) (*Readi
 		return nil, fmt.Errorf("%w: newest candle is in the future", ErrData)
 	}
 	rd := &Reading{DataTime: time.Unix(last.Time, 0).UTC()}
-	windows := []struct {
-		code, limit string
-		n           int64
-		dst         *string
-	}{{Move5m, r.MaxMove5m, 1, &rd.Change5m}, {Move15m, r.MaxMove15m, 3, &rd.Change15m}, {Move1h, r.MaxMove1h, 12, &rd.Change1h}}
-	for _, w := range windows {
-		cur, err := move(cs, last, w.n)
-		if err != nil {
-			return nil, err
-		}
-		*w.dst = cur.FloatString(4)
-		limit := rat(w.limit)
-		worst, at := new(big.Rat), int64(0)
-		for _, c := range cs {
-			// The candle is inside the lookback while it has not closed longer ago than that.
-			if c.Time+candleSeconds < now.Unix()-int64(r.LookbackSeconds) {
-				continue
-			}
-			m, err := move(cs, c, w.n)
-			if err != nil {
-				return nil, err
-			}
-			if new(big.Rat).Abs(m).Cmp(limit) > 0 && new(big.Rat).Abs(m).Cmp(new(big.Rat).Abs(worst)) > 0 {
-				worst, at = m, c.Time
-			}
-		}
-		if at != 0 {
-			rd.Anomalies = append(rd.Anomalies, Anomaly{w.code, fmt.Sprintf("%s%% at %s, limit %s%%",
-				worst.FloatString(2), time.Unix(at, 0).UTC().Format("15:04Z"), w.limit)})
-		}
+	if err := priceRules(r, cs, rd, now); err != nil {
+		return nil, err
 	}
 	volume := new(big.Rat)
 	for _, c := range cs {
@@ -260,18 +277,45 @@ func Evaluate(r Rules, o *Observation, reserveRef string, now time.Time) (*Readi
 	if volume.Cmp(rat(r.MinVolume1hUSD)) < 0 {
 		rd.Anomalies = append(rd.Anomalies, Anomaly{LowVolume, fmt.Sprintf("%s USD in the last hour, minimum %s", rd.Volume1hUSD, r.MinVolume1hUSD)})
 	}
-	if reserveRef != "" && o.ReserveUSD != "" {
-		ref := rat(reserveRef)
-		if ref.Sign() > 0 {
-			drop := new(big.Rat).Sub(ref, rat(o.ReserveUSD))
-			drop.Quo(drop, ref).Mul(drop, big.NewRat(100, 1))
-			if drop.Cmp(rat(r.MaxReserveDropPct)) > 0 {
-				rd.Anomalies = append(rd.Anomalies, Anomaly{ReserveDrop, fmt.Sprintf("reserve down %s%% from %s USD, limit %s%%",
-					drop.FloatString(2), ref.FloatString(0), r.MaxReserveDropPct)})
+	reserveRule(r, o, reserveRef, rd)
+	return rd, nil
+}
+
+// priceRules fills the three moves of the newest close and their anomalies.
+func priceRules(r Rules, cs []Candle, rd *Reading, now time.Time) error {
+	last := cs[len(cs)-1]
+	windows := []struct {
+		code, limit string
+		n           int64
+		dst         *string
+	}{{Move5m, r.MaxMove5m, 1, &rd.Change5m}, {Move15m, r.MaxMove15m, 3, &rd.Change15m}, {Move1h, r.MaxMove1h, 12, &rd.Change1h}}
+	for _, w := range windows {
+		cur, err := move(cs, last, w.n)
+		if err != nil {
+			return err
+		}
+		*w.dst = cur.FloatString(4)
+		limit := rat(w.limit)
+		worst, at := new(big.Rat), int64(0)
+		for _, c := range cs {
+			// The candle is inside the lookback while it has not closed longer ago than that.
+			if c.Time+candleSeconds < now.Unix()-int64(r.LookbackSeconds) {
+				continue
+			}
+			m, err := move(cs, c, w.n)
+			if err != nil {
+				return err
+			}
+			if new(big.Rat).Abs(m).Cmp(limit) > 0 && new(big.Rat).Abs(m).Cmp(new(big.Rat).Abs(worst)) > 0 {
+				worst, at = m, c.Time
 			}
 		}
+		if at != 0 {
+			rd.Anomalies = append(rd.Anomalies, Anomaly{w.code, fmt.Sprintf("%s%% at %s, limit %s%%",
+				worst.FloatString(2), time.Unix(at, 0).UTC().Format("15:04Z"), w.limit)})
+		}
 	}
-	return rd, nil
+	return nil
 }
 
 // Codes lists the anomaly codes.

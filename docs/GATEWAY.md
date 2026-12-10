@@ -41,7 +41,7 @@ Generate a pair: `go run ./cmd/cbctl token new`. The token goes to the agent; th
 
 When the policy carries `analyst.required`, the gateway calls the analyst (`Config.Analyst`) outside the global lock, only over a decision every other rule approved, and passes the outcome to the engine (`policy.Inputs.Analyst`). `gateway.New` **refuses to start** if the policy requires it and `Config.Analyst` is nil. The agent only sees reason codes (`ANALYST_BLOCK`, `ANALYST_INVALID`, `ANALYST_UNAVAILABLE`); the model text stays in the evidence. A repeated request does not call the model again. Details: `docs/ANALYST.md`.
 
-When the policy has a `breaker` block, the gateway also reads the market of the asset (`Config.Breaker`; `New` refuses to start without it), on request and once a minute on its own. The agent sees `BREAKER_OPEN`, `BREAKER_UNAVAILABLE` or `BREAKER_HALF_OPEN_LIMIT`. Details: `docs/BREAKER.md`.
+When the policy has a `breaker` block, the gateway also reads the market of the asset (`Config.Breaker`; `New` refuses to start without it), on request and once a minute on its own. The agent sees `BREAKER_OPEN`, `BREAKER_UNAVAILABLE`, `BREAKER_HALF_OPEN_LIMIT` or `BREAKER_DEGRADED_LIMIT`. Details: `docs/BREAKER.md`.
 
 ## Second-source audit
 

@@ -96,3 +96,11 @@ Consequences for the implementation:
 - It does not depend on decision D6 (LLM): T6.2 to T6.5 are still waiting for provider, model and key.
 - Mutation testing of the new code: 32 mutants; 7 survived the first round and 4 produced new tests (error with a valid second price, wrong reason on DIVERGENT, divergence exactly at the tolerance, the right policy among several registered ones), all killed afterwards. 3 equivalents remain (redundant guards that fail the same way) and 2 mutants do not compile and were left untested.
 - Measured end to end with the real Coingecko: a tolerance of 500 bps approves and a tolerance of 1 bp blocks with `PRICE_DIVERGENCE` (47.50 bps measured); in both cases the 5 `audit_*` checks were OK.
+
+## T4.7 degraded mode of the circuit breaker (2026-12-09)
+
+- Decided by Jeiel after the measurement: late or failed pool candles no longer stop everything; price moves are judged on the aggregate series, with a lower ceiling (5 USD). Details: `docs/BREAKER.md`.
+- Only tightens in the state machine: a degraded reading opens the breaker and never closes it.
+- Opt-in in the policy, so records of policies without it keep the same hash and still verify.
+- Mutation testing of the new safeguards: 12 mutants; 3 survived the first round and produced new tests, all killed afterwards.
+- Measured end to end with real data and an injected candle failure: 0.62 USD approved, 6.25 USD refused (`BREAKER_DEGRADED_LIMIT`), `breaker_*` checks OK.
