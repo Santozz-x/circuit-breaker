@@ -206,7 +206,7 @@ func (a *Agent) record(e Entry) error {
 	what := e.Error
 	switch e.Outcome {
 	case OutcomeDecided:
-		what = fmt.Sprintf("%s %s to %s -> %s %s", e.Amount, e.Asset, e.Destination, e.Verdict, strings.Join(e.Reasons, ","))
+		what = fmt.Sprintf("%s base units of %s to %s -> %s %s", e.Amount, e.Asset, e.Destination, e.Verdict, strings.Join(e.Reasons, ","))
 	case OutcomeSkipped:
 		what = e.Note
 	}
