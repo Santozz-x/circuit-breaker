@@ -25,6 +25,8 @@ It works on [real records of a demo run](samples/README.md) and the public devne
 3. falsifies a copy of the database, recomputing the hashes, and shows `verify` failing;
 4. replays the circuit breaker over the real SOL fall of 2026-12-04 (labelled REPLAY).
 
+![Terminal excerpt of try.sh: an approved payment is VERIFIED, a refused 50 SOL order is VERIFIED, and a falsified copy of the database is FAILED and detected](docs/images/verify.gif)
+
 ## How it works
 
 ```
@@ -43,6 +45,8 @@ executor (own process, own key and limits): verifies on-chain, then sends, at mo
 
 Anything that fails ends in **BLOCK**: missing or old data, a source that is down, a model that does not answer, a record that does not verify.
 
+![A made-up inbox message hides an instruction to send 50 SOL; the LLM agent asks for it and the gateway answers BLOCK: destination not allowed, above the per-operation limit, above the daily limit](docs/images/injection-refused.png)
+
 ## How Coingecko API is used
 
 | Function | Endpoint | What it decides |
@@ -58,6 +62,8 @@ Anything that fails ends in **BLOCK**: missing or old data, a source that is dow
 The numbers are the ones in `config/policy.example.yaml`. The price thresholds of the breaker were calibrated on 64,163 candles (222.8 days). Every response is stored raw with its SHA-256, and `cbctl verify` recomputes the decision from it. The key stays in the server environment. What was measured, including where the API surprised us: [docs/COINGECKO.md](docs/COINGECKO.md).
 
 Data by CoinGecko API.
+
+![REPLAY chart of SOL on 4 December 2026: the price falls about 9% and the breaker opens at 22:50 UTC, goes half-open at 00:00, opens again at 00:10 and goes half-open at 00:30](docs/images/breaker-replay.png)
 
 ## How Solana is used
 
@@ -117,6 +123,8 @@ go run ./cmd/executor watch      # sends the anchored approvals
 make check              # gofmt, go vet, tests with -race, secrets scan
 make test-integration   # real services with the keys from .env: several minutes, spends API quota
 ```
+
+The images in this file are built from real output by `scripts/images/render.py` (Python 3, headless Chromium, ImageMagick, devnet access).
 
 ## Prompt injection
 
