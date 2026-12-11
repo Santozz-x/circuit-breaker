@@ -47,6 +47,8 @@ With `audit.pools` (one pool address per asset, as in the example) the second so
 
 ### Tolerance in the example
 
+Measurements below: powered by CoinGecko API.
+
 `config/policy.example.yaml` uses 150 bps with the pool as second source. Measured on SOL, 24 samples over 8 minutes on 2026-12-09, `/simple` against the pool: 0.50 to 35.49 bps (median 9.64, p90 19.13). In the same samples the aggregated onchain price stayed within 2.12 to 32.24 bps but returned the same value 19 times in a row while the pool price changed (22 distinct values in 24). Earlier measurements of the aggregated source: 20.15 to 28.18 bps (2026-12-09), 86 to 105 bps (2026-12-08) and 187.60 bps with it frozen during a fall (2026-12-09). The tolerance covers what we saw of the pool with room to spare and still catches a tampered quote. It is a policy choice over a small time window; revisit it with more data. Calibration test: `go test -tags integration -run TestCalibrateDivergenceBetweenSources ./internal/market` (spends 3 calls per sample and reports both second sources).
 
 ## LLM analyst (T6.2)
@@ -59,8 +61,8 @@ Optional block `analyst.required: true`; the full contract is in `docs/ANALYST.m
 
 `Decision.Authorized(now)` is what the executor calls right before signing: valid only until `ExpiresAt` (inclusive).
 
-## What is not wired yet
+## What the engine takes as given
 
-- The daily spend (`Inputs.DailySpentUSD`) comes from the caller; the database query arrives with the gateway (T3.1). Counting approved-but-not-executed as spent is the conservative choice.
+- The daily spend (`Inputs.DailySpentUSD`) comes from the caller. The gateway reads it from the database (`docs/GATEWAY.md`) and counts approved-but-not-executed as spent, the conservative choice.
 - The engine trusts the `Asset` the caller resolved from the asset allowlist (`market.Registry`); it checks the symbol and the mint of the price, it does not redo the resolution.
-- REVIEW by threshold and human approval: T3.6.
+- Verdicts are `APPROVE` or `BLOCK`. A human review step (`REVIEW`) is not implemented.

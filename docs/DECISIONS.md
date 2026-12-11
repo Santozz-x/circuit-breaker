@@ -1,6 +1,6 @@
 # Technical decisions (measured on 2026-12-07)
 
-Full plan: `superteam/docs/02-plano-de-desenvolvimento.md` (internal planning folder, outside this repository). Only choices that have already been tested are kept here.
+A dated log: each section says what was true on that day. Only choices that have already been tested are kept here.
 
 ## Stack
 
@@ -9,7 +9,7 @@ Full plan: `superteam/docs/02-plano-de-desenvolvimento.md` (internal planning fo
 | Language | Go 1.26.10 | `go version` on the development machine |
 | Solana library | `github.com/solana-foundation/solana-go/v2` v2.4.0 (released 2026-12-03) | Spike: built, signed and serialized a transfer (215 bytes) and a memo (180 bytes); public devnet accepted and simulated both. The real send was still missing, because it needs SOL in the wallet |
 | Memo package | `.../v2/programs/memo` (`NewMemoInstruction`) | Compiled and the simulation accepted the format |
-| Database | SQLite with a pure Go driver **[to be confirmed in T2.3]** | Not measured |
+| Database | SQLite with a pure Go driver | confirmed on 2026-12-08, see below |
 | Solana CLI | 4.1.2, `spl-token` 5.6.1 installed | Plan B for the executor and used to create the test token |
 
 Caveat: the v1 of the same library describes itself as alpha and unaudited (read through search; the v2 README was not read). That is why it only runs with devnet keys.
@@ -29,9 +29,9 @@ The keypairs live outside the repo, in `~/.config/circuit-breaker/keys/` (direct
 - **Devnet faucet:** airdrop over RPC and through the CLI is **closed** (error 410, "request test SOL at faucet.solana.com"). The web faucet (limit of 2 requests every 8 h, more with a GitHub login) says AI agents must not use it. Devnet SOL has to be fetched by a person.
 - **Local validator (`solana-test-validator`):** there is no flag to limit RPC to loopback. Even with `--bind-address 127.0.0.1`, RPC (8899), WebSocket (8900) and faucet (9900) listen on `0.0.0.0`, open on the local network. Do not use it without isolating the network.
 
-## Planned modules
+## Modules
 
-gateway, adapter (Coingecko), evidence, policy, breaker, executor (separate process), agents, cli.
+gateway, Coingecko client and market data, evidence store, policy, breaker, analyst, anchor and verify, executor (separate process), client agent, `cbctl`.
 
 ## Day 8 (2026-12-08): implementation decisions
 
@@ -56,7 +56,7 @@ gateway, adapter (Coingecko), evidence, policy, breaker, executor (separate proc
 - Work happens on `feature/<task>` (e.g. `feature/t1-3-endpoints`) branched from `develop` and merged back; urgent fixes on `hotfix/<name>` branched from `main`; release closing on `release/<version>`.
 - Small commits, one subject per commit.
 - **Everything in the repository is written in English** (team rule, 2026-12-09, the hackathon is global): code, comments, docs, messages, commit messages and PR descriptions. Commits made before 2026-12-08 are in Portuguese and stay as they are (published history is not rewritten).
-- Public repository on GitHub only with the team's approval (planned for 13 Dec).
+- Public repository on GitHub only with the team's approval (public since 2026-12-10).
 
 ## T0.2 and T0.3 done (2026-12-08): real send on devnet
 
@@ -83,7 +83,7 @@ Consequences for the implementation:
 
 - Memo anchor `scb1:<hash>:<id>` and `cbctl anchor` / `cbctl verify <id> [--offline]`; the gateway anchors on its own with `CB_ANCHOR=1`. Details and the limit of offline mode: `docs/ANCHOR_VERIFY.md`.
 - Measured end to end with the real Coingecko and devnet: two decisions (one APPROVE, one BLOCK) and the policy were anchored and came back `VERIFIED` from the network; the same decision with the value tampered in the database came back `FAILED` (`record_hash`); the Memo was checked from outside with `solana confirm -v` (`Finalized`).
-- Audit: `docs/AUDIT.md` (7 findings fixed, 10 items accepted or open). `govulncheck` has not run and needs approval to install.
+- Audit: `docs/AUDIT.md` (7 findings fixed, 10 items accepted or open). `govulncheck` ran later, on 2026-12-10 (`docs/AUDIT.md`, item O8).
 - New rule: the gateway public key (`CB_ANCHOR_PUBKEY`, not a secret) is the root of trust of verify; `verify` refuses to run without it.
 - New rule: the `secrets-scan:allow` marker only counts in `*_test.go` and in the scanner self-test.
 

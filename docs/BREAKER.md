@@ -60,6 +60,8 @@ What this trades away: **it is weaker protection than the normal mode**, accepte
 
 ## Calibration
 
+Powered by CoinGecko API.
+
 Data: SOL/USDC on Orca (`Czfq3xZZDmsdGdUyrNLtRhGc47cXcZtLG4crryfu44zE`), 64,163 candles of 5 minutes, 2026-05-01 to 2026-12-09 (222.8 days, 3 gaps of at most 10 minutes), downloaded on 2026-12-09.
 
 Absolute close-to-close move, percent:
