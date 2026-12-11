@@ -35,7 +35,7 @@ agent (LLM, untrusted)
   v
 gateway --> Coingecko price + second source + pool candles
   |         deterministic policy and circuit breaker   -> APPROVE or BLOCK
-  |         LLM analyst (can only turn APPROVE into BLOCK)
+  |         LLM analyst (optional; can only turn APPROVE into BLOCK)
   v
 evidence record (canonical JSON, SHA-256, raw Coingecko responses) --> Memo on devnet
   |
@@ -93,7 +93,7 @@ make init-config                         # creates config/policy.yaml, assets.js
 go run ./cmd/cbctl token new             # an agent token and its token_sha256 line
 ```
 
-Put the `token_sha256` line in `config/agents.yaml` (only the hash is stored) and your destination in `config/policy.yaml`. The destination cannot be the executor wallet.
+Put the `token_sha256` line in `config/agents.yaml` (only the hash is stored) and your destination in `config/policy.yaml`. The destination cannot be the executor wallet. The LLM analyst is off in the example policy: to turn it on, uncomment the `analyst` block in `config/policy.yaml` and set `GEMINI_API_KEY` (`scripts/demo.sh` turns it on by itself when the key is set).
 
 In `.env`, `CB_ANCHOR_PUBKEY` is the public key of the gateway keypair (`solana address -k <file>`), and the executor has no default limits: set `EXECUTOR_MAX_LAMPORTS`, `EXECUTOR_DAILY_LAMPORTS` (1 SOL = 1000000000) and `EXECUTOR_DESTINATIONS` (the same destination). Then:
 
@@ -166,12 +166,14 @@ All of it. The first commit is from 8 December 2026.
 | API contract, schema and codes | [docs/GATEWAY.md](docs/GATEWAY.md) |
 | Policy and rules | [docs/POLICY.md](docs/POLICY.md) |
 | Circuit breaker, calibration, replay | [docs/BREAKER.md](docs/BREAKER.md) |
-| Second-source audit | [docs/AUDIT.md](docs/AUDIT.md) |
+| Coingecko endpoints, what was measured | [docs/COINGECKO.md](docs/COINGECKO.md) |
 | LLM analyst | [docs/ANALYST.md](docs/ANALYST.md) |
 | Prompt injection | [docs/INJECTION.md](docs/INJECTION.md) |
 | Anchor and verify | [docs/ANCHOR_VERIFY.md](docs/ANCHOR_VERIFY.md) |
 | Executor | [docs/EXECUTOR.md](docs/EXECUTOR.md) |
 | Client agent | [docs/AGENT.md](docs/AGENT.md) |
+| Demo scenarios | [docs/DEMO.md](docs/DEMO.md) |
+| Security audit | [docs/AUDIT.md](docs/AUDIT.md) |
 | Decisions and standing rules | [docs/DECISIONS.md](docs/DECISIONS.md) |
 
 Gitflow: `main` (releases), `develop` (integration), `feature/*`, `fix/*`, `release/*`, `hotfix/*`.
