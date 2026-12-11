@@ -61,7 +61,7 @@ Anything that fails ends in **BLOCK**: missing or old data, a source that is dow
 
 The numbers are the ones in `config/policy.example.yaml`. The price thresholds of the breaker were calibrated on 64,163 candles (222.8 days). Every response is stored raw with its SHA-256, and `cbctl verify` recomputes the decision from it. The key stays in the server environment. What was measured, including where the API surprised us: [docs/COINGECKO.md](docs/COINGECKO.md).
 
-Data by CoinGecko API.
+[Powered by CoinGecko API](https://www.coingecko.com/en/api).
 
 ![REPLAY chart of SOL on 4 December 2026: the price falls about 9% and the breaker opens at 22:50 UTC, goes half-open at 00:00, opens again at 00:10 and goes half-open at 00:30](docs/images/breaker-replay.png)
 
