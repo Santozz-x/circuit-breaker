@@ -65,11 +65,11 @@ It does not prove what a model "meant". It proves the decision is consistent wit
 | Variable | Meaning |
 |---|---|
 | `GEMINI_API_KEY` | required when the policy has `analyst.required`; otherwise unused |
-| `GEMINI_MODEL` | optional; default `gemini-3.1-flash-lite` |
+| `GEMINI_MODEL` | optional; default `gemini-3.5-flash-lite` |
 
 `app.Build` refuses to start when the policy requires the analyst and the key is missing or the model name is invalid.
 
-Measured on 2026-12-09 with the real key: `gemini-3.1-flash-lite` and `gemini-3.5-flash-lite` usually answer in 0.6 to 3 s and honor `responseMimeType: application/json`, with a slow tail (single calls of 8 to 30 s, above the 10 s analyst timeout, which then blocks); the free tier allows **500 requests per day per model** (then `429`, reset at midnight Pacific); `gemini-3.5-flash` returned an answer with no text when `maxOutputTokens` was tiny (a thinking model; the adapter treats that as an error); `gemini-2.5-flash` is closed to new users. The free tier also answers `503 high demand` now and then, which is why the adapter retries once on 503 and 429 (and why a provider outage blocks instead of approving).
+Measured on 2026-12-09 with the real key: `gemini-3.1-flash-lite` and `gemini-3.5-flash-lite` usually answer in 0.6 to 3 s and honor `responseMimeType: application/json`, with a slow tail (single calls of 8 to 30 s, above the 10 s analyst timeout, which then blocks); the free tier allows **500 requests per day per model** (then `429`, reset at midnight Pacific); `gemini-3.5-flash` returned an answer with no text when `maxOutputTokens` was tiny (a thinking model; the adapter treats that as an error); `gemini-2.5-flash` is closed to new users. The free tier also answers `503 high demand` now and then, which is why the adapter retries once on 503 and 429 (and why a provider outage blocks instead of approving). On 10 and 11 December `gemini-3.1-flash-lite`, the default until then, kept answering `503`, so the default moved to `gemini-3.5-flash-lite`.
 
 Key handling, each point pinned by a test:
 
