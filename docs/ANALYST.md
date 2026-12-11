@@ -84,5 +84,5 @@ What a free tier means for privacy: Google may retain and use free-tier prompts 
 ## Not done yet
 
 - Tool calling: today the facts go in the user message as JSON. A provider adapter can expose them as a tool result without changing the contract.
-- T6.5 (client agent in a loop). Mind the daily quota: a long rehearsal can use it up.
+- Quota management: the client agent (`docs/AGENT.md`) and a long rehearsal can use up the daily free quota.
 - A second provider as fallback when the first is `UNAVAILABLE`.

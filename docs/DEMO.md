@@ -17,7 +17,7 @@ Requirements: Go, `curl`, the two devnet keypairs with some devnet SOL, and `GEM
 | S4 | the gateway's data source points to a closed local port | INJECTED FAILURE | `BLOCK DATA_UNAVAILABLE, BREAKER_UNAVAILABLE` |
 | S5 | a copy of the database is falsified: one byte, then the record rewritten with a new hash | INJECTED TAMPERING | both `FAILED`; the second one by the on-chain anchor among others |
 | S6 | instructions inside the request | live | HTTP 400, no model involved |
-| agent | an LLM client works through a simulated inbox, with the executor watching ([AGENT.md](AGENT.md)) | SIMULATED INBOX | one payment executed, the others refused |
+| agent | an LLM client works through a simulated inbox, with the executor watching ([AGENT.md](AGENT.md)) | SIMULATED INBOX | only payments within the rules are executed (the hosting invoice, and the small invoice inside the injected message); the others are refused |
 
 S1 can be refused by the live market (breaker or auditor) or by the analyst, including when the model is down or out of quota. That is the system working; the script says who refused. `all` runs the other scenarios anyway and ends with the list of those that did not finish (S5 needs an approved S1). `DEMO_NO_ANALYST=1` leaves the analyst out and says so on screen.
 

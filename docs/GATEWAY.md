@@ -56,4 +56,4 @@ Sums the value of the APPROVE decisions of the last 24 h (sliding window, inclus
 - In-memory lock: valid for one process. More than one gateway instance over the same database needs a database lock (evidence id uniqueness already stops the duplicate, but not an overrun of the daily limit).
 - Per-agent limit: token bucket, 60 requests/min by default (`CB_RATE_PER_MINUTE`, 1 to 6000), applied after authentication; exceeded = HTTP 429 with `Retry-After`, without calling Coingecko or storing anything. In memory (one process).
 - No TLS of its own: the gateway must sit behind a proxy that terminates TLS, or be exposed only on loopback or a private network.
-- The Coingecko Demo key is still unmeasured (see `docs/COINGECKO.md`).
+- Coingecko Demo keys are not supported: the client needs an Analyst (Pro) key (see `docs/COINGECKO.md`).

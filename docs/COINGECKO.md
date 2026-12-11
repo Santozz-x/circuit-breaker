@@ -1,6 +1,8 @@
-# How Coingecko is used (T1.3)
+# How Coingecko is used
 
-Measured with the hackathon Analyst key on 2026-12-08, `https://pro-api.coingecko.com/api/v3`, header `x-cg-pro-api-key`. Live data changes; the numbers below are snapshots. The full record of the 2026-12-07 measurements is in the endpoints doc of the planning folder.
+Powered by CoinGecko API.
+
+Measured with the hackathon Analyst key on 2026-12-08, `https://pro-api.coingecko.com/api/v3`, header `x-cg-pro-api-key`. Live data changes; the numbers below are snapshots.
 
 ## Core path (deciding a transfer)
 
@@ -10,6 +12,7 @@ Measured with the hackathon Analyst key on 2026-12-08, `https://pro-api.coingeck
 | Pool price (second source, `audit.pools`) | `/onchain/networks/solana/pools/{pool}` | yes (HTTP 200) | auditor: divergence between sources |
 | Aggregated onchain price (second source without `audit.pools`) | `/onchain/simple/networks/solana/token_price/{mint}` | yes (HTTP 200) | same, but seen frozen (below) |
 | Asset coverage | mint absent from both responses | yes, a real nonexistent mint | `NO_COVERAGE` |
+| Price series when the pool candles are late | `/coins/solana/market_chart?vs_currency=usd&days=1` | yes (HTTP 200) | degraded mode of the breaker |
 
 Circuit breaker (`internal/breaker`, `docs/BREAKER.md`): `/onchain/networks/solana/pools/{pool}` and its `/ohlcv/minute`, on one pinned pool.
 
@@ -35,9 +38,9 @@ Package: `internal/market`. Receipt of every call: `internal/coingecko` (raw bod
 
 ## What was NOT measured
 
-- **Demo key**: we do not have one. The T1.3 criterion ("the core path works with a Demo key so a judge can run it with their own key") **is still open**. Besides measuring, the client currently only talks to `pro-api.coingecko.com`; supporting the Demo key needs its own host and header, which I have not verified yet. Do not claim Demo compatibility until measured.
-- Analyst extras (per-token OHLCV, trades, WebSocket) stay outside the core path until T1.6/T1.7.
+- **Demo key**: we do not have one, and the client only talks to `pro-api.coingecko.com`. Supporting a Demo key needs its own host and header, which we have not verified. The live path therefore needs an Analyst (Pro) key; `scripts/try.sh` needs no key at all.
+- Other Analyst endpoints (per-token OHLCV, trades, WebSocket) are not used to decide anything.
 
 ## Assets
 
-`config/assets.example.json`: native SOL valued through mainnet wrapped SOL (`So111...112`). A test SPL token arrives when T5.1 creates the mint on devnet (it needs devnet SOL). The allowlist is validated at startup (the mint is a 32-byte public key, no duplicates, no extra fields) and has a canonical hash that goes into every record.
+`config/assets.example.json`: native SOL valued through mainnet wrapped SOL (`So111...112`). SPL token transfers are not implemented. The allowlist is validated at startup (the mint is a 32-byte public key, no duplicates, no extra fields) and has a canonical hash that goes into every record.

@@ -34,5 +34,5 @@ Requested at the end of the anchor and verify block. Scope: the whole repository
 | O6 | Offline verify does not catch a forged anchor together with a forged record (it needs the gateway key) | documented; online catches it |
 | O7 | The public memo includes the agent id and `request_id` | no values, destinations or prices |
 | O8 | `solana-go` brings 114 indirect modules into the binary. `govulncheck` v1.10.0 ran on 2026-12-10 (database of 2026-12-04, Go 1.26.11, `-tags integration -test`) and found one reachable issue, GO-2026-6865, a decompression panic in `klauspost/compress` v1.18.7; fixed by v1.20.2, after which it reports no vulnerability in the code. It still lists GO-2026-5932 for `golang.org/x/crypto`, in the `openpgp` package, which is not imported | done; rerun after any dependency change |
-| O9 | The executor does not exist yet: the rule "only signs a valid, already anchored APPROVE" belongs to T5 | done (2026-12-09, `docs/EXECUTOR.md`) |
+| O9 | The executor did not exist at the time: the rule "only signs a valid, already anchored APPROVE" belongs to T5 | done (2026-12-09, `docs/EXECUTOR.md`) |
 | O10 | The Coingecko Demo key has never been measured (T1.3) | pending |
