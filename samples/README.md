@@ -4,4 +4,4 @@
 
 `scripts/try.sh` works on a temporary copy of it.
 
-Data by CoinGecko API.
+Powered by CoinGecko API.

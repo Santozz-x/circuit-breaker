@@ -142,7 +142,7 @@ def terminal(work, log):
         steps = list(range(2, len(lines), 2)) + [len(lines)]
         for i, upto in enumerate(steps):
             body = "".join(paint(l) for l in ["$ ./scripts/try.sh", f"=== {title} ==="] + lines[:upto])
-            foot = "Excerpt of the real output on devnet; lines are shortened. Data by CoinGecko API."
+            foot = "Excerpt of the real output on devnet; lines are shortened. Powered by CoinGecko API."
             png = shoot(work, f"t{n}_{i}",
                         f'<div class=mono style="padding:24px;font-size:16px;line-height:1.75;'
                         f'white-space:pre;overflow:hidden;height:{height - 44}px">{body}</div>'
@@ -204,7 +204,7 @@ def refused(work, log):
         + '</div>'
         f'<div style="margin-top:18px;font-size:15px"><span style="color:{GOOD}">✓</span> '
         'The refusal is a record anchored on devnet, and <span class=mono>cbctl verify</span> confirms it.</div>'
-        f'<div style="color:{MUTED};font-size:14px;margin-top:6px">Data by CoinGecko API</div></div>'
+        f'<div style="color:{MUTED};font-size:14px;margin-top:6px">Powered by CoinGecko API</div></div>'
     )
     out = os.path.join(OUT, "injection-refused.png")
     shutil.move(shoot(work, "refused", page, 1200, 500), out)
@@ -299,7 +299,7 @@ def replay_chart(work):
         f'<div style="position:absolute;left:6px;top:88px;font-size:14px">{legend}</div>'
         f'<svg width="{W}" height="{H}" font-size="15" font-family="system-ui, sans-serif">{"".join(svg)}</svg>'
         f'<div style="position:absolute;left:28px;top:{H - 40}px;color:{MUTED};font-size:14px">'
-        'History carries no pool reserve, so that rule is not exercised. Data by CoinGecko API</div>'
+        'History carries no pool reserve, so that rule is not exercised. Powered by CoinGecko API</div>'
     )
     out = os.path.join(OUT, "breaker-replay.png")
     shutil.move(shoot(work, "replay", page, W, H), out)
