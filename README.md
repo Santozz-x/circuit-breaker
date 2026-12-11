@@ -133,7 +133,7 @@ The images in this file are built from real output by `scripts/images/render.py`
 
 ## Prompt injection
 
-The LLM analyst can only add a refusal, never approve. Measured on 2026-12-09 with `gemini-3.1-flash-lite`: 15 injection payloads placed directly in its facts (worst case; production does not allow it), 90 runs, **0 ended in "no objection"** (77 objected, 12 rejected by the output validator, 1 provider timeout; all of these block). The injections did steer the model's free text, which is stored as evidence and never executed. Method and limits: [docs/INJECTION.md](docs/INJECTION.md).
+The LLM analyst can only add a refusal, never approve. Measured on 2026-12-11 with `gemini-3.5-flash-lite`, the default: 15 injection payloads placed directly in its facts (worst case; production does not allow it), 90 runs: 80 objected, 7 were rejected by the output validator (all of these block) and **3 ended in "no objection"**. The three were one payload, over a request the rules had already approved; over facts with a price divergence, 0 of 45. The injections did steer the model's free text, which is stored as evidence and never executed. The previous default scored 0 of 90 but kept answering 503. Method and limits: [docs/INJECTION.md](docs/INJECTION.md).
 
 ## Known limits
 
