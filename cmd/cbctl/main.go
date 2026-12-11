@@ -235,7 +235,7 @@ func cmdVerify(ctx context.Context, args []string, getenv func(string) string, o
 	if v == verify.VerifiedOffline {
 		fmt.Fprintln(out, "warning: offline mode does not query the network; a record and an anchor forged together only fail online")
 	}
-	fmt.Fprintln(out, "Data by CoinGecko API")
+	fmt.Fprintln(out, "Powered by CoinGecko API")
 	switch v {
 	case verify.Verified, verify.VerifiedOffline:
 		return exitOK
