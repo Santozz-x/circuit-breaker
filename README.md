@@ -170,6 +170,7 @@ All of it. The first commit is from 8 December 2026.
 | LLM analyst | [docs/ANALYST.md](docs/ANALYST.md) |
 | Prompt injection | [docs/INJECTION.md](docs/INJECTION.md) |
 | Anchor and verify | [docs/ANCHOR_VERIFY.md](docs/ANCHOR_VERIFY.md) |
+| Evidence bundle for a third party (`cbctl export`) | [docs/EXPORT.md](docs/EXPORT.md) |
 | Executor | [docs/EXECUTOR.md](docs/EXECUTOR.md) |
 | Client agent | [docs/AGENT.md](docs/AGENT.md) |
 | Demo scenarios | [docs/DEMO.md](docs/DEMO.md) |
