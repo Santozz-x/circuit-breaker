@@ -4,7 +4,8 @@
 // trusting this database.
 //
 // Nothing here talks to the network. The bundle repeats the stored bytes of
-// each record, so whoever receives it can re-hash them; it does not vouch for
+// each record (the same JSON values, which hash the same whatever the
+// indentation), so whoever receives it can re-hash them; it does not vouch for
 // them. The gateway key in it is a claim: the reader must bring the key it
 // trusts from outside, as `cbctl verify` does with CB_ANCHOR_PUBKEY.
 package export

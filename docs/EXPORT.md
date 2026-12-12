@@ -37,8 +37,9 @@ Every **approved** decision that has a transfer. For each one:
 | `execution_anchor` | The anchor of the execution, or `null` while it is not anchored (or not sound) |
 | `quote_call` | The raw call the price came from: endpoint, params, status, `body` in base64, `body_sha256` |
 
-The records are repeated **byte for byte**, not re-encoded, so a reader can
-re-hash them. Every other decision is listed in `skipped` with a reason, so
+The records are repeated as they were stored (the same JSON values, not
+re-encoded), so a reader can re-hash them: the hash is over the canonical form,
+so the indentation of the file does not matter. Every other decision is listed in `skipped` with a reason, so
 what was exported plus what was left out is every decision in the range:
 
 | `reason` | Why |
