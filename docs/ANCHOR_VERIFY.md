@@ -40,7 +40,7 @@ go run ./cmd/cbctl verify <id> [--offline]
 | `record_hash` | the stored bytes are canonical and match the SHA-256 |
 | `verdict_consistent` | APPROVE with no reasons, with a validity and a value; BLOCK with reasons and no validity |
 | `policy_registered` | the decision's policy was registered earlier (hash) |
-| `quote_raw` | the raw Coingecko call exists and the body matches the stored SHA-256 |
+| `quote_raw` | the raw CoinGecko call exists and the body matches the stored SHA-256 |
 | `quote_matches_raw` | the recorded price and source timestamp come out of the raw body |
 | `value_recomputed` | amount x price redone with exact arithmetic equals the recorded value |
 | `audit_policy` | with audit: the recorded tolerance is the one in the registered policy; an APPROVE without audit under a policy that requires it fails (N/A without audit) |

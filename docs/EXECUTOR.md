@@ -53,7 +53,7 @@ Variables: `SOLANA_RPC_URL`, `EXECUTOR_KEYPAIR_PATH` (0600), `CB_ANCHOR_PUBKEY`,
 
 ## Measured on devnet (2026-12-09)
 
-One full run with the real Coingecko, Gemini and devnet: request of 0.01 SOL, `APPROVE` (audit 12.98 bps, analyst `NO_OBJECTION`), anchored, executed, anchored again, `VERIFIED` for both records; the second `run` of the same decision was refused. Transfer: [2vT4cdsg...pRxsFQ](https://explorer.solana.com/tx/2vT4cdsgDjrMVztWJSvxLTvqnVkMDG78niwFPCKtjVEJ7uWnyPtqaKdiAX5p3uAPER881yHN3ABKyzmGv8pRxsFQ?cluster=devnet), slot 531281042. Balances moved by the amount plus fees.
+One full run with the real CoinGecko, Gemini and devnet: request of 0.01 SOL, `APPROVE` (audit 12.98 bps, analyst `NO_OBJECTION`), anchored, executed, anchored again, `VERIFIED` for both records; the second `run` of the same decision was refused. Transfer: [2vT4cdsg...pRxsFQ](https://explorer.solana.com/tx/2vT4cdsgDjrMVztWJSvxLTvqnVkMDG78niwFPCKtjVEJ7uWnyPtqaKdiAX5p3uAPER881yHN3ABKyzmGv8pRxsFQ?cluster=devnet), slot 531281042. Balances moved by the amount plus fees.
 
 ## Limits of this design
 

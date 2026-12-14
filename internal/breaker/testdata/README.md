@@ -1,6 +1,6 @@
 # FIXTURE / REPLAY data
 
-Real Coingecko responses, byte for byte as the API returned them. Not live data. Used by the tests and by `cbctl breaker replay`. No key and no personal data.
+Real CoinGecko responses, byte for byte as the API returned them. Not live data. Used by the tests and by `cbctl breaker replay`. No key and no personal data.
 
 | File | Request | Captured |
 |---|---|---|

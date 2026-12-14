@@ -3,6 +3,7 @@
 //	cbctl token new            generates an agent token (prints the hash for the registry)
 //	cbctl anchor               anchors on devnet whatever has not been anchored yet
 //	cbctl verify <id> [--offline]   checks a record end to end
+//	cbctl export [--since D] [--decision ID] [--out FILE] [--force]   evidence bundle for a third party
 //	cbctl breaker status            stored state of each asset
 //	cbctl breaker replay <asset> <ohlcv.json>   the rules over past candles
 //
@@ -61,12 +62,14 @@ func run(ctx context.Context, args []string, getenv func(string) string, out, er
 		return cmdBreaker(ctx, args[1:], getenv, out, errw)
 	case args[0] == "verify":
 		return cmdVerify(ctx, args[1:], getenv, out, errw)
+	case args[0] == "export":
+		return cmdExport(ctx, args[1:], getenv, out, errw)
 	}
 	return usage(errw)
 }
 
 func usage(w io.Writer) int {
-	fmt.Fprintln(w, "usage: cbctl token new | cbctl anchor | cbctl verify <id> [--offline] | cbctl breaker status | cbctl breaker replay <asset> <ohlcv.json>")
+	fmt.Fprintln(w, "usage: cbctl token new | cbctl anchor | cbctl verify <id> [--offline] | cbctl export [--since DATE] [--decision ID] [--out FILE] [--force] | cbctl breaker status | cbctl breaker replay <asset> <ohlcv.json>")
 	return exitIncomplete
 }
 

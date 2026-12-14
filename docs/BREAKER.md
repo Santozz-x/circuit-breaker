@@ -1,6 +1,6 @@
 # Circuit breaker (T4)
 
-A per-asset state machine fed by Coingecko signals of **one pinned pool**. While it is not closed, the asset is restricted whatever the other rules say. It is on when the policy has a `breaker` block; without the block nothing changes and the policy hash is the same as before.
+A per-asset state machine fed by CoinGecko signals of **one pinned pool**. While it is not closed, the asset is restricted whatever the other rules say. It is on when the policy has a `breaker` block; without the block nothing changes and the policy hash is the same as before.
 
 ## States
 
@@ -92,13 +92,13 @@ Hourly volume (USD): min 29,282; p0.05 140,913; p0.1 202,829; p1 525,842; median
 go run ./cmd/cbctl breaker replay SOL internal/breaker/testdata/replay_sol_usdc_ohlcv_2026-12-04.json
 ```
 
-It runs the same rules and machine over recorded candles. The fixture is the real fall of 2026-12-04: the 22:45 UTC candle went from 60.22 to 54.87 (-8.88% in 5 minutes) and the breaker opens when that candle closes, at 22:50; it half-opens at 00:00, reopens at 00:10 on the rebound (+8.35% in 1 h) and half-opens again at 00:30. The pool moved further than the aggregated Coingecko price of SOL, which fell about 7% between the 22:00 and 23:00 points.
+It runs the same rules and machine over recorded candles. The fixture is the real fall of 2026-12-04: the 22:45 UTC candle went from 60.22 to 54.87 (-8.88% in 5 minutes) and the breaker opens when that candle closes, at 22:50; it half-opens at 00:00, reopens at 00:10 on the rebound (+8.35% in 1 h) and half-opens again at 00:30. The pool moved further than the aggregated CoinGecko price of SOL, which fell about 7% between the 22:00 and 23:00 points.
 
 ## Operation
 
 The gateway reads each asset every minute on its own, and again for a request when the last reading is older than 20 seconds: about 2,900 calls a day per asset. `cbctl breaker status` shows the stored state. Every change of state is an evidence record (`breaker_transition`) with the signals and call ids, anchored like a decision.
 
-Coingecko onchain data can lag (docs/COINGECKO.md): while the newest candle is older than `max_data_age_seconds`, the reading goes to degraded mode, or every request of the asset is blocked with `BREAKER_UNAVAILABLE` when the policy does not have it. Before a live demonstration, send one request and look at the reasons.
+CoinGecko onchain data can lag (docs/COINGECKO.md): while the newest candle is older than `max_data_age_seconds`, the reading goes to degraded mode, or every request of the asset is blocked with `BREAKER_UNAVAILABLE` when the policy does not have it. Before a live demonstration, send one request and look at the reasons.
 
 ## Verification
 

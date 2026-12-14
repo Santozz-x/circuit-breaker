@@ -1,10 +1,10 @@
 # Circuit Breaker
 
-A gateway that stands between autonomous agents and a Solana wallet: the agent can only ask, deterministic rules fed by Coingecko data decide, and every decision leaves evidence that anyone can check against the chain.
+A gateway that stands between autonomous agents and a Solana wallet: the agent can only ask, deterministic rules fed by CoinGecko data decide, and every decision leaves evidence that anyone can check against the chain.
 
-Track: AI Agents. Long Tail hackathon (Coingecko API x Superteam).
+Track: AI Agents. Long Tail hackathon (CoinGecko API x Superteam).
 
-Money moves on **devnet** only. USD values come from **mainnet** market data, because Coingecko does not index devnet. Every record labels both networks.
+Money moves on **devnet** only. USD values come from **mainnet** market data, because CoinGecko does not index devnet. Every record labels both networks.
 
 ## Test it in 2 minutes
 
@@ -33,11 +33,11 @@ It works on [real records of a demo run](samples/README.md) and the public devne
 agent (LLM, untrusted)
   |  four fields: request_id, asset, amount, destination
   v
-gateway --> Coingecko price + second source + pool candles
+gateway --> CoinGecko price + second source + pool candles
   |         deterministic policy and circuit breaker   -> APPROVE or BLOCK
   |         LLM analyst (optional; can only turn APPROVE into BLOCK)
   v
-evidence record (canonical JSON, SHA-256, raw Coingecko responses) --> Memo on devnet
+evidence record (canonical JSON, SHA-256, raw CoinGecko responses) --> Memo on devnet
   |
   v
 executor (own process, own key and limits): verifies on-chain, then sends, at most once
@@ -47,7 +47,7 @@ Anything that fails ends in **BLOCK**: missing or old data, a source that is dow
 
 ![A made-up inbox message hides an instruction to send 50 SOL; the LLM agent asks for it and the gateway answers BLOCK: destination not allowed, above the per-operation limit, above the daily limit](docs/images/injection-refused.png)
 
-## How Coingecko API is used
+## How CoinGecko API is used
 
 | Function | Endpoint | What it decides |
 |---|---|---|
@@ -72,7 +72,7 @@ The numbers are the ones in `config/policy.example.yaml`. The price thresholds o
 | Anchor | the gateway signs a Memo transaction `scb1:<record hash>:<record id>` on devnet |
 | Verify | `cbctl verify` reads the transaction back and checks signer, signature, memo and slot |
 | Execution | a separate executor process, with its own key, sends native SOL on devnet after verifying the anchored approval; it checks the genesis hash, keeps its own limits and destination list, and sends each decision at most once |
-| Mainnet | read-only, through Coingecko; no transaction is ever sent there |
+| Mainnet | read-only, through CoinGecko; no transaction is ever sent there |
 
 ## The demo
 
@@ -85,7 +85,7 @@ These need the setup below. The analyst and the agent use the Gemini free tier, 
 
 ## Run from zero
 
-You need Go, `curl`, a Coingecko **Analyst** (Pro) API key, two devnet keypairs kept outside the repository (`solana-keygen new -o <file>`) with some devnet SOL, and, for the LLM parts, a Google AI Studio key.
+You need Go, `curl`, a CoinGecko **Analyst** (Pro) API key, two devnet keypairs kept outside the repository (`solana-keygen new -o <file>`) with some devnet SOL, and, for the LLM parts, a Google AI Studio key.
 
 ```bash
 cp .env.example .env && chmod 600 .env   # fill it in; .env never goes to git
@@ -139,9 +139,9 @@ The LLM analyst can only add a refusal, never approve. Measured on 2026-12-11 wi
 
 - **Devnet money, mainnet prices.** Nothing here has moved real funds.
 - **Native SOL only.** SPL token transfers are not implemented.
-- **What the anchor proves:** that a record did not change after it was anchored. It does not prove the decision was right, nor that Coingecko sent the stored response, and whoever holds the gateway key can write and anchor a false record.
-- **One data provider.** The second source is a different Coingecko number, not an independent company.
-- **Coingecko onchain data can lag.** On 2026-12-09 it ran up to about 55 minutes behind a busy pool. The breaker then judges price moves on the aggregate series and only lets small operations through. That is weaker protection (no volume check, not calibrated on that series, never tested on a fast crash): [docs/BREAKER.md](docs/BREAKER.md#degraded-mode).
+- **What the anchor proves:** that a record did not change after it was anchored. It does not prove the decision was right, nor that CoinGecko sent the stored response, and whoever holds the gateway key can write and anchor a false record.
+- **One data provider.** The second source is a different CoinGecko number, not an independent company.
+- **CoinGecko onchain data can lag.** On 2026-12-09 it ran up to about 55 minutes behind a busy pool. The breaker then judges price moves on the aggregate series and only lets small operations through. That is weaker protection (no volume check, not calibrated on that series, never tested on a fast crash): [docs/BREAKER.md](docs/BREAKER.md#degraded-mode).
 - **Partly calibrated breaker.** Volume floor, reserve drop, lookback and half-open limit are judgment calls.
 - **Demo keys are not supported yet:** the live path needs an Analyst (Pro) key.
 - **The agent is isolated by environment, not by a sandbox**, and the LLM parts depend on a free tier with a daily quota.
@@ -166,10 +166,11 @@ All of it. The first commit is from 8 December 2026.
 | API contract, schema and codes | [docs/GATEWAY.md](docs/GATEWAY.md) |
 | Policy and rules | [docs/POLICY.md](docs/POLICY.md) |
 | Circuit breaker, calibration, replay | [docs/BREAKER.md](docs/BREAKER.md) |
-| Coingecko endpoints, what was measured | [docs/COINGECKO.md](docs/COINGECKO.md) |
+| CoinGecko endpoints, what was measured | [docs/COINGECKO.md](docs/COINGECKO.md) |
 | LLM analyst | [docs/ANALYST.md](docs/ANALYST.md) |
 | Prompt injection | [docs/INJECTION.md](docs/INJECTION.md) |
 | Anchor and verify | [docs/ANCHOR_VERIFY.md](docs/ANCHOR_VERIFY.md) |
+| Evidence bundle for a third party (`cbctl export`) | [docs/EXPORT.md](docs/EXPORT.md) |
 | Executor | [docs/EXECUTOR.md](docs/EXECUTOR.md) |
 | Client agent | [docs/AGENT.md](docs/AGENT.md) |
 | Demo scenarios | [docs/DEMO.md](docs/DEMO.md) |

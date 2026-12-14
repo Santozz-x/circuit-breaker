@@ -1,4 +1,4 @@
-# How Coingecko is used
+# How CoinGecko is used
 
 Powered by CoinGecko API.
 

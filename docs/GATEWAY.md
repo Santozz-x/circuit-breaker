@@ -21,7 +21,7 @@ Every response carries `Cache-Control: no-store` and `X-Content-Type-Options: no
 - Exactly these 4 fields, all **strings**. An extra field, a repeated key, a value that is not a string, invalid JSON and data after the object are all 400. There is no free-text field: nothing an agent writes reaches an LLM or a log through this path.
 - `request_id`: `[A-Za-z0-9][A-Za-z0-9_-]{7,63}`. `asset`: uppercase symbol. `amount`: positive integer in **minimum units** (lamports), no leading zero, up to 2^53-1. `destination`: a valid Solana public key.
 - **The agent is not in the body**: it comes from the token. Sending `agent` in the body is an extra field (400), so an agent cannot speak on behalf of another one.
-- The 400 states the field and the code (`unknown_field`, `must_be_string`, `invalid_format`, `out_of_range`, `missing`, `duplicate_field`, `not_json`, `not_object`, `trailing_data`) and never repeats the received value. An invalid request neither queries Coingecko nor records evidence.
+- The 400 states the field and the code (`unknown_field`, `must_be_string`, `invalid_format`, `out_of_range`, `missing`, `duplicate_field`, `not_json`, `not_object`, `trailing_data`) and never repeats the received value. An invalid request neither queries CoinGecko nor records evidence.
 - Body up to 4 KB; `Content-Type: application/json` is mandatory.
 
 ## Authentication
@@ -32,7 +32,7 @@ Generate a pair: `go run ./cmd/cbctl token new`. The token goes to the agent; th
 
 ## Decision and idempotency
 
-- The decision is stored with the deterministic id `dec_<agent>_<request_id>`. **A repeated id returns the original decision** (`"duplicate": true`), without re-evaluating and without querying Coingecko, even if the validity has already expired. A repeated id with a different intent (amount, destination or asset) is **409**: the original response is never returned for a different request.
+- The decision is stored with the deterministic id `dec_<agent>_<request_id>`. **A repeated id returns the original decision** (`"duplicate": true`), without re-evaluating and without querying CoinGecko, even if the validity has already expired. A repeated id with a different intent (amount, destination or asset) is **409**: the original response is never returned for a different request.
 - The response is built only from the stored record; the new and the repeated response come from the same place. Only the reason **codes** go to the agent; the detail (which may contain external error text) stays in the evidence.
 - Every decision, BLOCK included, becomes evidence. If storing fails, the response is 500: **without evidence there is no approval**.
 - An asset outside the asset allowlist becomes a recorded BLOCK `NO_COVERAGE`.
@@ -54,6 +54,6 @@ Sums the value of the APPROVE decisions of the last 24 h (sliding window, inclus
 ## Known limits
 
 - In-memory lock: valid for one process. More than one gateway instance over the same database needs a database lock (evidence id uniqueness already stops the duplicate, but not an overrun of the daily limit).
-- Per-agent limit: token bucket, 60 requests/min by default (`CB_RATE_PER_MINUTE`, 1 to 6000), applied after authentication; exceeded = HTTP 429 with `Retry-After`, without calling Coingecko or storing anything. In memory (one process).
+- Per-agent limit: token bucket, 60 requests/min by default (`CB_RATE_PER_MINUTE`, 1 to 6000), applied after authentication; exceeded = HTTP 429 with `Retry-After`, without calling CoinGecko or storing anything. In memory (one process).
 - No TLS of its own: the gateway must sit behind a proxy that terminates TLS, or be exposed only on loopback or a private network.
-- Coingecko Demo keys are not supported: the client needs an Analyst (Pro) key (see `docs/COINGECKO.md`).
+- CoinGecko Demo keys are not supported: the client needs an Analyst (Pro) key (see `docs/COINGECKO.md`).

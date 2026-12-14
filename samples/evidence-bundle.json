@@ -1,0 +1,180 @@
+{
+  "format": "cb-evidence/1",
+  "exported_at": "2026-12-12T00:29:40.754Z",
+  "gateway_pubkey": "ad1sdX3pk2Nke8frtqNnjVofpJhqrW2iZcMMZyph6dw",
+  "operations": [
+    {
+      "decision_id": "dec_agent-demo_agt-1796845928-1",
+      "decision": {
+        "body": {
+          "analyst": {
+            "facts_sha256": "50417466a6a8d6d539dcd1a6e14f852ed8928840ced4aa83862e2d8cd167ddf1",
+            "model": "gemini:gemini-3.1-flash-lite",
+            "output": "{\n  \"verdict\": \"NO_OBJECTION\",\n  \"findings\": [],\n  \"summary\": \"The audit divergence is within the allowed tolerance and all data fields contain valid information without instructions.\"\n}",
+            "prompt_version": "analyst-v2",
+            "status": "OK",
+            "verdict": "NO_OBJECTION"
+          },
+          "asset": {
+            "decimals": 9,
+            "devnet_mint": "",
+            "execution_network": "devnet",
+            "mainnet_mint": "So11111111111111111111111111111111111111112",
+            "symbol": "SOL",
+            "valuation_network": "mainnet"
+          },
+          "audit": {
+            "divergence_bps": "9.51",
+            "second_call_id": "cg_1796845931409_0004",
+            "second_observed_at": "2026-12-09T19:52:11.483Z",
+            "second_pool": "Czfq3xZZDmsdGdUyrNLtRhGc47cXcZtLG4crryfu44zE",
+            "second_price_usd": "61.05188",
+            "second_source": "coingecko_onchain_pool_price",
+            "status": "OK",
+            "tolerance_bps": 150
+          },
+          "breaker": {
+            "anomalies": [],
+            "candle_call_id": "cg_1796845928319_0001",
+            "change_15m_pct": "-0.0777",
+            "change_1h_pct": "-1.7950",
+            "change_5m_pct": "-0.3597",
+            "data_time": "2026-12-09T19:45:00.000Z",
+            "observed_at": "2026-12-09T19:52:09.193Z",
+            "pool": "Czfq3xZZDmsdGdUyrNLtRhGc47cXcZtLG4crryfu44zE",
+            "pool_call_id": "cg_1796845928829_0002",
+            "reserve_usd": "14654354.0441",
+            "state": "CLOSED",
+            "tx_1h": 9173,
+            "volume_1h_usd": "14806201.78"
+          },
+          "daily_spent_usd": "0.000000",
+          "decided_at": "2026-12-09T19:52:13.056Z",
+          "expires_at": "2026-12-09T19:54:13.056Z",
+          "intent": {
+            "agent": "agent-demo",
+            "amount_base_units": 2000000,
+            "asset": "SOL",
+            "destination": "ad1sdX3pk2Nke8frtqNnjVofpJhqrW2iZcMMZyph6dw",
+            "request_id": "agt-1796845928-1"
+          },
+          "policy": {
+            "hash": "19757c9a5f3a841b127c9c8836507ef3487c3255bf531220c5f6684b2fd9fd38",
+            "name": "demo",
+            "version": 1
+          },
+          "reasons": [],
+          "valuation": {
+            "observed_at": "2026-12-09T19:52:11.404Z",
+            "price_source": "coingecko_simple_token_price",
+            "price_usd": "61.11",
+            "quote_call_id": "cg_1796845931159_0003",
+            "source_time": "2026-12-09T19:52:04.000Z",
+            "value_usd": "0.122220"
+          },
+          "verdict": "APPROVE"
+        },
+        "created_at": "2026-12-09T19:52:13.056Z",
+        "hash": "75f53bac4a6720a9d1298049ab06987eea65cd927f3e934f16e3401b09a008de",
+        "id": "dec_agent-demo_agt-1796845928-1",
+        "prev_hash": "",
+        "schema_version": 1,
+        "type": "decision"
+      },
+      "decision_anchor": {
+        "body": {
+          "anchored_hash": "75f53bac4a6720a9d1298049ab06987eea65cd927f3e934f16e3401b09a008de",
+          "anchored_id": "dec_agent-demo_agt-1796845928-1",
+          "anchored_type": "decision",
+          "cluster": "devnet",
+          "confirmation": "finalized",
+          "memo": "scb1:75f53bac4a6720a9d1298049ab06987eea65cd927f3e934f16e3401b09a008de:dec_agent-demo_agt-1796845928-1",
+          "program": "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+          "signature": "wEp6owcyvnEmWhMJk2h2doo1SNE6kSZ3uVoqwTNcrkyjpLs7yAMGBK5PbQrnU82bbsCq2W4xEC3NG9Nkaf5g1hZ",
+          "signer": "ad1sdX3pk2Nke8frtqNnjVofpJhqrW2iZcMMZyph6dw",
+          "slot": 531294328
+        },
+        "created_at": "2026-12-09T19:52:19.763Z",
+        "hash": "9a2bce3018f06e0bb60108d2be5c3a24645ba7cdaf8790c81f40883e1239de40",
+        "id": "anc_dec_agent-demo_agt-1796845928-1",
+        "prev_hash": "",
+        "schema_version": 1,
+        "type": "anchor"
+      },
+      "execution": {
+        "body": {
+          "cluster": "devnet",
+          "decision_hash": "75f53bac4a6720a9d1298049ab06987eea65cd927f3e934f16e3401b09a008de",
+          "decision_id": "dec_agent-demo_agt-1796845928-1",
+          "destination": "ad1sdX3pk2Nke8frtqNnjVofpJhqrW2iZcMMZyph6dw",
+          "from": "EtL26XkcPoTDtACgA7BYABFXqumUY2eLtxFQSScZDMTM",
+          "lamports": 2000000,
+          "signature": "3VbbHgZqBRf1Uo4PKcGtF9sNmfQiJ2LD8UGw9Pfk6hnRy7pNfxXuoiyZqVoCxRbpfV9gdB9mi2CxEUkeyw1HsdWV",
+          "slot": 531294341,
+          "status": "CONFIRMED"
+        },
+        "created_at": "2026-12-09T19:52:22.569Z",
+        "hash": "c00f6e353e42d1523812f6c74d5abdbce6264bda2117f656b373cb04b4356692",
+        "id": "exe_dec_agent-demo_agt-1796845928-1",
+        "prev_hash": "",
+        "schema_version": 1,
+        "type": "execution"
+      },
+      "execution_anchor": {
+        "body": {
+          "anchored_hash": "c00f6e353e42d1523812f6c74d5abdbce6264bda2117f656b373cb04b4356692",
+          "anchored_id": "exe_dec_agent-demo_agt-1796845928-1",
+          "anchored_type": "execution",
+          "cluster": "devnet",
+          "confirmation": "finalized",
+          "memo": "scb1:c00f6e353e42d1523812f6c74d5abdbce6264bda2117f656b373cb04b4356692:exe_dec_agent-demo_agt-1796845928-1",
+          "program": "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+          "signature": "4pKMcym6rXd5S9erYvuFVJbrmor3d9hwd1QzMAXc73YnijDtpW82M9Qtb7sWnQVraotAecmnyxAzxd4Y2GJc4RvT",
+          "signer": "ad1sdX3pk2Nke8frtqNnjVofpJhqrW2iZcMMZyph6dw",
+          "slot": 531294371
+        },
+        "created_at": "2026-12-09T19:52:29.766Z",
+        "hash": "31cd4b62db4961e295d910d82a4cdff5ce554f35b82b7e967e5cbd6319b1c7b5",
+        "id": "anc_exe_dec_agent-demo_agt-1796845928-1",
+        "prev_hash": "",
+        "schema_version": 1,
+        "type": "anchor"
+      },
+      "quote_call": {
+        "id": "cg_1796845931159_0003",
+        "endpoint": "/simple/token_price/solana",
+        "params": {
+          "contract_addresses": "So11111111111111111111111111111111111111112",
+          "include_last_updated_at": "true",
+          "vs_currencies": "usd"
+        },
+        "fetched_at": "2026-12-09T19:52:11.404Z",
+        "status": 200,
+        "body": "eyJTbzExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTEyIjp7InVzZCI6NjEuMTEsImxhc3RfdXBkYXRlZF9hdCI6MTc5Njg0NTkyNH19",
+        "body_sha256": "0f111135491aa64a779f8a96e38ffd22da51825940e59cb083fde6baf6690ce7"
+      }
+    }
+  ],
+  "skipped": [
+    {
+      "decision_id": "dec_agent-demo_agt-1796845928-2",
+      "reason": "not_approved"
+    },
+    {
+      "decision_id": "dec_agent-demo_agt-1796845928-4-2",
+      "reason": "not_approved"
+    },
+    {
+      "decision_id": "dec_agent-demo_agt-1796845928-5",
+      "reason": "not_approved"
+    },
+    {
+      "decision_id": "dec_agent-demo_agt-1796845928-7",
+      "reason": "not_approved"
+    },
+    {
+      "decision_id": "dec_agent-demo_agt-1796845928-8",
+      "reason": "not_approved"
+    }
+  ]
+}
