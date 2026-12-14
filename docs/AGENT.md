@@ -10,7 +10,7 @@ inbox text -> agent (LLM) -> four fields -> gateway -> policy, breaker, audit, a
 
 | Has | Does not have |
 |---|---|
-| its own gateway token (`CB_AGENT_TOKEN`) | the Coingecko key |
+| its own gateway token (`CB_AGENT_TOKEN`) | the CoinGecko key |
 | a model key (`GEMINI_API_KEY`) | any wallet key |
 | the inbox file | the policy, the database, a way to execute |
 

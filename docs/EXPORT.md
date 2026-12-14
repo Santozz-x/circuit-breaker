@@ -1,9 +1,9 @@
 # Evidence bundle (`cbctl export`)
 
 A third party that never saw this database can check the price a transfer was
-decided on. `cbctl export` gives it the records and the raw Coingecko call, as
-one file. ChainTax is the first reader: it checks the bundle on its own and
-matches the transfer to a wallet history.
+decided on. `cbctl export` gives it the records and the raw CoinGecko call, as
+one file. A reader such as a tax or accounting tool can check the bundle on its
+own and match each transfer to a wallet history.
 
 ```bash
 set -a; . ./.env; set +a

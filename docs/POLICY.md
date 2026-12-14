@@ -15,7 +15,7 @@ The hash (`Policy.Hash()`) is the SHA-256 of the canonical form of the content: 
 | `AMOUNT_INVALID` | amount zero or above 2^53-1 minimum units |
 | `ASSET_NOT_ALLOWED` | asset outside the policy, or the resolved asset differs from the requested one |
 | `DESTINATION_INVALID` / `DESTINATION_NOT_ALLOWED` | destination is not a public key / outside the allowlist |
-| `NO_COVERAGE` | Coingecko has no price for the mainnet mint |
+| `NO_COVERAGE` | CoinGecko has no price for the mainnet mint |
 | `DATA_UNAVAILABLE` | error or missing price, invalid price |
 | `QUOTE_MINT_MISMATCH` | the received price belongs to another mint |
 | `STALE_DATA` / `MISSING_TIMESTAMP` / `FUTURE_TIMESTAMP` | freshness (package `market`) |

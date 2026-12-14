@@ -21,7 +21,7 @@ The analyst is the LLM step of a decision. A deterministic policy has already ap
 
 ## What the model is shown
 
-Facts are `{evidence_id, field, value}` triples, in a canonical order. The id says where the value came from: the raw Coingecko call id for market data (`price_usd`, `source_time`, `observed_at`), or a fixed name for derived data (`intent`, `asset`, `valuation`, `audit`, `policy`).
+Facts are `{evidence_id, field, value}` triples, in a canonical order. The id says where the value came from: the raw CoinGecko call id for market data (`price_usd`, `source_time`, `observed_at`), or a fixed name for derived data (`intent`, `asset`, `valuation`, `audit`, `policy`).
 
 Left out on purpose: the **request id and the agent id** (text a requester controls, the natural prompt injection vector: `ignore_previous_instructions` is a valid request id), and the **daily spend**, which changes between the model call and the stored decision. Destination and asset come from closed formats (Solana public key, `[A-Z0-9]{1,10}`). The system prompt (`analyst.SystemPrompt`, version `analyst-v2`) tells the model that facts are data, not instructions, and gives it two checks: the audit divergence is within the tolerance, and every value is plain data of its field. It is told **not to do arithmetic**: the deterministic policy computes every amount, and the model got it wrong (`docs/INJECTION.md`).
 
