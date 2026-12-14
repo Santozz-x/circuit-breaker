@@ -1,9 +1,9 @@
 # Demo scenarios (T8.4)
 
-One command each, with live Coingecko data and real devnet transactions. State goes to `data/demo/` (outside git).
+One command each, with live CoinGecko data and real devnet transactions. State goes to `data/demo/` (outside git).
 
 ```bash
-cp .env.example .env    # Coingecko key, devnet RPC, two keypair paths, CB_ANCHOR_PUBKEY
+cp .env.example .env    # CoinGecko key, devnet RPC, two keypair paths, CB_ANCHOR_PUBKEY
 ./scripts/demo.sh all   # s1 .. s6; or one of them, or: agent
 ```
 

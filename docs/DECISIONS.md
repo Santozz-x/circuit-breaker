@@ -31,14 +31,14 @@ The keypairs live outside the repo, in `~/.config/circuit-breaker/keys/` (direct
 
 ## Modules
 
-gateway, Coingecko client and market data, evidence store, policy, breaker, analyst, anchor and verify, executor (separate process), client agent, `cbctl`.
+gateway, CoinGecko client and market data, evidence store, policy, breaker, analyst, anchor and verify, executor (separate process), client agent, `cbctl`.
 
 ## Day 8 (2026-12-08): implementation decisions
 
 - SQLite in pure Go (`modernc.org/sqlite` v1.64.0, no CGO). Two insert-only tables (`evidence`, `api_calls`) with triggers that refuse UPDATE and DELETE. The triggers protect against mistakes in our own code; whoever holds the file can delete the whole database, and that is what the Solana anchor (T2.4) is for.
 - `evidence.Parse` is strict: it only accepts the exact canonical form, so any altered byte fails in the parse or in the hash (a test walks every byte of the reference record).
 - Database reads re-verify: `GetEvidence` recomputes the record hash and `GetCall` recomputes the SHA-256 of the raw body.
-- Coingecko client: retries only on 429, 5xx and network errors; honors `Retry-After`; every attempt counts toward the call counter (that is how the key quota counts); failed responses are stored too.
+- CoinGecko client: retries only on 429, 5xx and network errors; honors `Retry-After`; every attempt counts toward the call counter (that is how the key quota counts); failed responses are stored too.
 - `make test-integration` makes 1 real call to `/ping`, reading the key from `.env` without printing it.
 
 ## Standing rules (team, 2026-12-08)
@@ -82,7 +82,7 @@ Consequences for the implementation:
 ## T2.4 to T2.6 done and audit (2026-12-08): anchor, verify and a repo sweep
 
 - Memo anchor `scb1:<hash>:<id>` and `cbctl anchor` / `cbctl verify <id> [--offline]`; the gateway anchors on its own with `CB_ANCHOR=1`. Details and the limit of offline mode: `docs/ANCHOR_VERIFY.md`.
-- Measured end to end with the real Coingecko and devnet: two decisions (one APPROVE, one BLOCK) and the policy were anchored and came back `VERIFIED` from the network; the same decision with the value tampered in the database came back `FAILED` (`record_hash`); the Memo was checked from outside with `solana confirm -v` (`Finalized`).
+- Measured end to end with the real CoinGecko and devnet: two decisions (one APPROVE, one BLOCK) and the policy were anchored and came back `VERIFIED` from the network; the same decision with the value tampered in the database came back `FAILED` (`record_hash`); the Memo was checked from outside with `solana confirm -v` (`Finalized`).
 - Audit: `docs/AUDIT.md` (7 findings fixed, 10 items accepted or open). `govulncheck` ran later, on 2026-12-10 (`docs/AUDIT.md`, item O8).
 - New rule: the gateway public key (`CB_ANCHOR_PUBKEY`, not a secret) is the root of trust of verify; `verify` refuses to run without it.
 - New rule: the `secrets-scan:allow` marker only counts in `*_test.go` and in the scanner self-test.
@@ -95,7 +95,7 @@ Consequences for the implementation:
 - Finding: the YAML parser silently truncated a non-integer number in an integer field (`max_age_seconds: 60.5` became 60). Fixed for the whole policy.
 - It does not depend on decision D6 (LLM): T6.2 to T6.5 are still waiting for provider, model and key.
 - Mutation testing of the new code: 32 mutants; 7 survived the first round and 4 produced new tests (error with a valid second price, wrong reason on DIVERGENT, divergence exactly at the tolerance, the right policy among several registered ones), all killed afterwards. 3 equivalents remain (redundant guards that fail the same way) and 2 mutants do not compile and were left untested.
-- Measured end to end with the real Coingecko: a tolerance of 500 bps approves and a tolerance of 1 bp blocks with `PRICE_DIVERGENCE` (47.50 bps measured); in both cases the 5 `audit_*` checks were OK.
+- Measured end to end with the real CoinGecko: a tolerance of 500 bps approves and a tolerance of 1 bp blocks with `PRICE_DIVERGENCE` (47.50 bps measured); in both cases the 5 `audit_*` checks were OK.
 
 ## T4.7 degraded mode of the circuit breaker (2026-12-09)
 
